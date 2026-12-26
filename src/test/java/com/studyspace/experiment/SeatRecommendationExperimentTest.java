@@ -19,11 +19,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class SeatRecommendationExperimentTest {
     private static final Path RAW = Path.of("experiment/raw");
     private static final Path SUMMARY = Path.of("experiment/summary");
-    private static final String METRICS = "successPct,preferencePct,allPreferencePct,fragmentsPerDay,utilizationPct\n";
+    private static final String METRICS = "successPct,preferencePct,allPreferencePct,fragmentsPerDay,utilizationPct";
     private static final List<Method> WEIGHTS = List.of(new Method("A", 0.6), new Method("A", 0.5), new Method("A", 0.7));
 
     record Metrics(double success, double preference, double allPreference, double fragments, double utilization) {}
-    record Average(int load, Method method, Metrics metrics) {}
+    record Average(int load, Method method, Metrics metrics, Metrics sampleStdDev) {}
 
     @Test
     void tuneThenEvaluate() throws IOException {
@@ -95,7 +95,8 @@ class SeatRecommendationExperimentTest {
                     if (result.load() == load && result.method().equals(method)) batch.add(metrics(result));
                 }
                 assertEquals(5, batch.size());
-                averages.add(new Average(load, method, mean(batch)));
+                Metrics average = mean(batch);
+                averages.add(new Average(load, method, average, sampleStdDev(batch, average)));
             }
         }
         return averages;
@@ -109,7 +110,7 @@ class SeatRecommendationExperimentTest {
                 if (average.method().equals(method)) loads.add(average.metrics());
             }
             assertEquals(3, loads.size());
-            overall.add(new Average(0, method, mean(loads)));
+            overall.add(new Average(0, method, mean(loads), null));
         }
         return overall;
     }
@@ -129,6 +130,29 @@ class SeatRecommendationExperimentTest {
         }
         int size = batch.size();
         return new Metrics(success / size, preference / size, allPreference / size, fragments / size, utilization / size);
+    }
+
+    private Metrics sampleStdDev(List<Metrics> batch, Metrics average) {
+        double success = 0;
+        double preference = 0;
+        double allPreference = 0;
+        double fragments = 0;
+        double utilization = 0;
+        for (Metrics value : batch) {
+            success += square(value.success() - average.success());
+            preference += square(value.preference() - average.preference());
+            allPreference += square(value.allPreference() - average.allPreference());
+            fragments += square(value.fragments() - average.fragments());
+            utilization += square(value.utilization() - average.utilization());
+        }
+        // 每个种子的七天结果算一个样本，五次评价的样本方差分母为 4。
+        int divisor = batch.size() - 1;
+        return new Metrics(Math.sqrt(success / divisor), Math.sqrt(preference / divisor),
+                Math.sqrt(allPreference / divisor), Math.sqrt(fragments / divisor), Math.sqrt(utilization / divisor));
+    }
+
+    private double square(double difference) {
+        return difference * difference;
     }
 
     private Method selectWeight(List<Average> overall) {
@@ -151,22 +175,29 @@ class SeatRecommendationExperimentTest {
 
     private void save(String stage, List<Result> results, List<Average> averages) throws IOException {
         StringBuilder csv = new StringBuilder("load,seed,group,preferenceWeight,timeWeight,requests,candidates,hits,"
-                + "fragments,bookedMinutes,capacityMinutes," + METRICS);
+                + "fragments,bookedMinutes,capacityMinutes," + METRICS + "\n");
         for (Result r : results) {
             csv.append(r.load()).append(',').append(r.seed()).append(',').append(methodColumns(r.method()))
                     .append(r.requests()).append(',').append(r.candidates()).append(',').append(r.hits()).append(',')
                     .append(r.fragments()).append(',').append(r.bookedMinutes()).append(',').append(r.capacityMinutes())
-                    .append(',').append(metricColumns(metrics(r)));
+                    .append(',').append(metricColumns(metrics(r))).append('\n');
         }
         Files.writeString(RAW.resolve(stage + ".csv"), csv);
         saveAverages(stage, averages);
     }
 
     private void saveAverages(String name, List<Average> averages) throws IOException {
+        boolean evaluation = name.equals("evaluation");
         StringBuilder csv = new StringBuilder("load,group,preferenceWeight,timeWeight," + METRICS);
+        if (evaluation) {
+            csv.append(",successPctStdDev,preferencePctStdDev,allPreferencePctStdDev,fragmentsPerDayStdDev,utilizationPctStdDev");
+        }
+        csv.append('\n');
         for (Average row : averages) {
             csv.append(row.load() == 0 ? "mean" : row.load()).append(',').append(methodColumns(row.method()))
                     .append(metricColumns(row.metrics()));
+            if (evaluation) csv.append(',').append(metricColumns(row.sampleStdDev()));
+            csv.append('\n');
         }
         Files.writeString(SUMMARY.resolve(name + ".csv"), csv);
     }
@@ -178,7 +209,7 @@ class SeatRecommendationExperimentTest {
 
     private String metricColumns(Metrics metrics) {
         return format(metrics.success()) + "," + format(metrics.preference()) + "," + format(metrics.allPreference())
-                + "," + format(metrics.fragments()) + "," + format(metrics.utilization()) + "\n";
+                + "," + format(metrics.fragments()) + "," + format(metrics.utilization());
     }
 
     private String format(double value) {
@@ -187,7 +218,7 @@ class SeatRecommendationExperimentTest {
     }
 
     private Average example(int index, double utilization, double allPreference, double fragments) {
-        return new Average(0, WEIGHTS.get(index), new Metrics(100, allPreference, allPreference, fragments, utilization));
+        return new Average(0, WEIGHTS.get(index), new Metrics(100, allPreference, allPreference, fragments, utilization), null);
     }
 
     @Test
@@ -205,6 +236,24 @@ class SeatRecommendationExperimentTest {
         assertEquals(0.5, byUse.weight());
         assertEquals(0.5, byPreference.weight());
         assertEquals(0.6, byTie.weight());
+    }
+
+    @Test
+    void fiveRunsUseSampleStandardDeviation() {
+        List<Metrics> batch = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            batch.add(new Metrics(100, 2 * i, 3 * i, i, 4 * i));
+        }
+
+        Metrics deviation = sampleStdDev(batch, mean(batch));
+
+        // 1 至 5 的离均差平方和为 10，样本标准差为 √(10/4)。
+        double expected = Math.sqrt(2.5);
+        assertEquals(0, deviation.success());
+        assertEquals(2 * expected, deviation.preference(), 1e-10);
+        assertEquals(3 * expected, deviation.allPreference(), 1e-10);
+        assertEquals(expected, deviation.fragments(), 1e-10);
+        assertEquals(4 * expected, deviation.utilization(), 1e-10);
     }
 
     @Test
