@@ -42,7 +42,7 @@
         </div>
         <div v-else-if="item.status === 'CHECKED_IN'" class="hint hint-ok">
           {{ item.checkInTime ? `已于 ${clockTime(item.checkInTime)} 签到` : '正在使用中' }}
-          <template v-if="item.earlyCheckOut"> · 提前签退将计入信用记录</template>
+          <template v-if="item.earlyCheckOut"> · 已提前签退</template>
         </div>
         <div v-else-if="item.status === 'NO_SHOW'" class="hint hint-bad">
           超时未签到，已记违约{{ item.penaltyPoints ? `，扣 ${item.penaltyPoints} 分` : '' }}

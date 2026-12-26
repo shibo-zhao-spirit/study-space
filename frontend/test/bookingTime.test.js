@@ -1,10 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import dayjs from 'dayjs'
-import { bookingDates, bookingSlot } from '../src/utils/bookingTime.js'
+import { bookingDates, bookingSlot, checkInWindowChanged } from '../src/utils/bookingTime.js'
 
 const room = { openTime: '08:00', closeTime: '22:00' }
 const date = '2026-12-25'
+
+test('签到窗口在起点开放，超过终点才关闭，关闭后不再反复刷新', () => {
+  const info = { status: 'PENDING_CHECKIN', windowStart: date + ' 11:45', windowEnd: date + ' 12:15' }
+  const begin = dayjs(info.windowStart).valueOf()
+  const end = dayjs(info.windowEnd).valueOf()
+  assert.equal(checkInWindowChanged(info, begin - 1, begin), true)
+  assert.equal(checkInWindowChanged(info, end - 1, end), false)
+  assert.equal(checkInWindowChanged(info, end, end + 1), true)
+  assert.equal(checkInWindowChanged(info, end + 1, end + 1000), false)
+})
 
 test('包含今天和第七天，共八天', () => {
   const dates = bookingDates()

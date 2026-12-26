@@ -43,6 +43,8 @@ public enum ResultCode {
     BOOKING_DURATION_TOO_SHORT(3013, "预约时长太短"),
     BOOKING_DURATION_TOO_LONG(3014, "预约时长太长"),
     BOOKING_DATE_OUT_OF_RANGE(3015, "日期超出可预约范围"),
+    SEAT_STILL_IN_USE(3016, "上一位同学仍在使用该座位，请稍后重试"),
+    USER_STILL_CHECKED_IN(3017, "你还有使用中的预约，请先签退原座位"),
 
     VIOLATION_NOT_FOUND(4001, "违约记录不存在"),
     VIOLATION_ALREADY_REVOKED(4002, "该违约记录已撤销，不能重复撤销"),

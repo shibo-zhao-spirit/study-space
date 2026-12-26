@@ -20,6 +20,23 @@ import java.util.List;
  */
 public interface CheckInMapper extends BaseMapper<Booking> {
 
+    @Select("SELECT seat_id FROM booking WHERE id = #{id}")
+    Long selectSeatId(@Param("id") Long id);
+
+    @Select("""
+            SELECT * FROM booking
+            WHERE seat_id = #{seatId} AND status = 'CHECKED_IN' AND id <> #{bookingId}
+            ORDER BY id
+            """)
+    List<Booking> selectUsingSeat(@Param("seatId") Long seatId, @Param("bookingId") Long bookingId);
+
+    @Select("""
+            SELECT * FROM booking
+            WHERE user_id = #{userId} AND status = 'CHECKED_IN' AND id <> #{bookingId}
+            ORDER BY id
+            """)
+    List<Booking> selectUsingByUser(@Param("userId") Long userId, @Param("bookingId") Long bookingId);
+
     /**
      * 签到：待签到 → 使用中
      * <p>顺手把签到码置空：签到码一次性使用，签完就作废，
@@ -79,7 +96,7 @@ public interface CheckInMapper extends BaseMapper<Booking> {
             SELECT id
             FROM booking
             WHERE status = 'CHECKED_IN'
-              AND end_time < #{now}
+              AND end_time <= #{now}
             ORDER BY end_time
             """)
     List<Long> selectFinishedIds(@Param("now") LocalDateTime now);

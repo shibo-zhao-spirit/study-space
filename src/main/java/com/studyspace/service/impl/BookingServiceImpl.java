@@ -126,6 +126,10 @@ public class BookingServiceImpl implements BookingService {
         }
         assertCanTransit(booking, BookingStatus.CANCELLED, "取消");
 
+        // 临近开始时取消要扣分，和签到一样先锁学生，再更新预约状态。
+        if (!admin) {
+            userMapper.selectByIdForUpdate(booking.getUserId());
+        }
         LocalDateTime now = LocalDateTime.now();
         if (!now.isBefore(booking.getStartTime())) {
             // 已经到点了就别取消了，让他去签到；否则会出现"开始后又免费取消"的漏洞

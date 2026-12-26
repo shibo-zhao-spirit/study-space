@@ -50,7 +50,7 @@
               </span>
             </div>
             <p class="code-note">
-              在自习室门口的签到屏输入这 4 位数字，或直接把码填入下方确认签到
+              输入这 4 位数字确认签到。若上一位同学仍在使用，请等对方签退或时段结束后用原码重试。
             </p>
           </div>
 
@@ -152,6 +152,7 @@ import { ArrowLeft, Clock, InfoFilled } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
 import { checkInApi } from '@/api'
 import { BOOKING_STATUS } from '@/utils/constants'
+import { checkInWindowChanged } from '@/utils/bookingTime'
 import { clockTime, countdownText, timeRange } from '@/utils/format'
 
 const route = useRoute()
@@ -193,14 +194,14 @@ const stateTip = computed(() => {
 })
 
 onMounted(async () => {
+  let previous = Date.now()
   await load()
   timer = setInterval(() => {
-    nowText.value = dayjs().format('HH:mm:ss')
-    if (remain.value > 0) {
-      remain.value -= 1
-      // 倒计时归零时重新拉一次，让"能不能签到"以后端判断为准
-      if (remain.value === 0) load()
-    }
+    const current = Date.now()
+    nowText.value = dayjs(current).format('HH:mm:ss')
+    if (remain.value > 0) remain.value -= 1
+    if (checkInWindowChanged(info.value, previous, current)) load()
+    previous = current
   }, 1000)
 })
 
@@ -230,7 +231,7 @@ function fillCode() {
 }
 
 async function doCheckIn() {
-  if (submitting.value || inputCode.value.length !== 4) return
+  if (!info.value?.canCheckIn || submitting.value || inputCode.value.length !== 4) return
   submitting.value = true
   try {
     const res = await checkInApi.checkIn(bookingId.value, inputCode.value)

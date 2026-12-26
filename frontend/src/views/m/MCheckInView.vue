@@ -67,6 +67,7 @@
           <div class="rule-list">
             <div class="rule-item"><i class="rule-dot"></i>开始前 {{ BOOKING_RULE.checkInEarlyMinutes }} 分钟至开始后 {{ BOOKING_RULE.checkInLateMinutes }} 分钟内可签到</div>
             <div class="rule-item"><i class="rule-dot"></i>签到成功后座位保留到预约结束，离开时记得签退</div>
+            <div class="rule-item"><i class="rule-dot"></i>上一位同学仍在使用时，等对方签退或时段结束后用原码重试</div>
             <div class="rule-item"><i class="rule-dot"></i>超过签到截止时间未签到，系统自动记违约并扣信用分</div>
             <div class="rule-item"><i class="rule-dot"></i>签到码只用一次，请勿转发给他人</div>
           </div>
@@ -112,7 +113,7 @@
           <div class="m-card-title">离开前</div>
           <div class="rule-list">
             <div class="rule-item"><i class="rule-dot"></i>签退后座位会立即释放给其他同学，请确认已收拾好个人物品</div>
-            <div class="rule-item"><i class="rule-dot"></i>提前签退会记入信用记录，尽量按预约时段使用</div>
+            <div class="rule-item"><i class="rule-dot"></i>提前签退不扣分，换座前请先签退原座位</div>
           </div>
         </div>
 
@@ -166,7 +167,7 @@
     <MSheet v-model="outSheet" title="确认签退？">
       <p class="out-tip">
         签退后座位会立即释放，本次使用时长将计入记录。
-        <template v-if="notEnded">当前未到预约结束时间，提前签退会记入信用记录。</template>
+        <template v-if="notEnded">当前未到预约结束时间，签退后将立即释放座位，不扣信用分。</template>
       </p>
       <template #footer>
         <div class="sheet-actions">
@@ -182,6 +183,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { checkInWindowChanged } from '@/utils/bookingTime'
 import dayjs from 'dayjs'
 import MNavBar from '@/components/m/MNavBar.vue'
 import MSheet from '@/components/m/MSheet.vue'
@@ -203,17 +205,13 @@ const pinRef = ref(null)
 const now = ref(Date.now())
 
 let timer = null
-let refreshed = false
 
 onMounted(async () => {
   await load()
   timer = setInterval(() => {
+    const previous = now.value
     now.value = Date.now()
-    // 倒计时归零后自动刷一次，让按钮状态与后端保持一致
-    if (!refreshed && remainSeconds.value <= 0 && info.value?.status === 'PENDING_CHECKIN') {
-      refreshed = true
-      load()
-    }
+    if (checkInWindowChanged(info.value, previous, now.value)) load()
   }, 1000)
 })
 
@@ -225,7 +223,6 @@ async function load() {
   try {
     const res = await checkInApi.code(bookingId.value)
     info.value = res.data
-    refreshed = false
   } catch (e) {
     router.replace('/m/bookings')
   }
@@ -255,7 +252,7 @@ const cdText = computed(() => {
 const buttonText = computed(() => {
   if (submitting.value) return '签到中…'
   if (startDiff.value > 0) return `${clockTime(info.value?.windowStart)} 开始签到`
-  if (remainSeconds.value <= 0) return '签到时间已过'
+  if (!canCheckIn.value && remainSeconds.value <= 0) return '签到时间已过'
   if (input.value.length < 4) return '请输入 4 位签到码'
   return '签到'
 })

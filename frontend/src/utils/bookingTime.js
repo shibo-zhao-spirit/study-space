@@ -14,6 +14,14 @@ export function shortTime(value) {
   return value ? value.slice(0, 5) : '—'
 }
 
+export function checkInWindowChanged(info, previous, current) {
+  if (info?.status !== 'PENDING_CHECKIN') return false
+  const start = dayjs(info.windowStart).valueOf()
+  const end = dayjs(info.windowEnd).valueOf()
+  // 窗口两端都可签到，越过截止时刻才重新查询关闭状态。
+  return (previous < start && current >= start) || (previous <= end && current > end)
+}
+
 function option(time) {
   return { value: time.format('HH:mm:ss'), label: time.format('HH:mm') }
 }

@@ -15,7 +15,7 @@
           真正想学习的人
         </h1>
         <p class="slogan-sub">
-          实时座位状态、扫码签到、信用分约束，一个系统管住占座与爽约。
+          实时座位状态、四位码签到、信用分约束，一个系统管住占座与爽约。
         </p>
 
         <ul class="features">
@@ -55,7 +55,7 @@ import { Calendar, Lock, TrendCharts } from '@element-plus/icons-vue'
 
 const features = [
   { title: '实时座位地图', desc: '空闲、已约、使用中一眼看清', icon: Calendar },
-  { title: '扫码签到', desc: '4 位签到码 + 倒计时，超时自动记违约', icon: Lock },
+  { title: '四位码签到', desc: '4 位签到码 + 倒计时，超时自动记违约', icon: Lock },
   { title: '信用分机制', desc: '爽约扣分，低于 60 分禁止预约', icon: TrendCharts }
 ]
 
