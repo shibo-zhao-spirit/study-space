@@ -24,6 +24,7 @@ import com.studyspace.mapper.SeatMapper;
 import com.studyspace.mapper.UserMapper;
 import com.studyspace.mq.NotifyMessages;
 import com.studyspace.mq.NotifyProducer;
+import com.studyspace.service.BookingRules;
 import com.studyspace.service.BookingService;
 import com.studyspace.service.ViolationService;
 import lombok.RequiredArgsConstructor;
@@ -66,12 +67,7 @@ public class BookingServiceImpl implements BookingService {
     /** 预约成功 / 取消都要给学生发一条站内通知，由它投递到 MQ */
     private final NotifyProducer notifyProducer;
 
-    /** 每人每天最多预约几次（需求第 3 章第 5 步"今天订了几次"） */
-    @Value("${booking.daily-limit:3}")
-    private int dailyLimit;
-    /** 单次预约最短时长（分钟）*/
-    @Value("${booking.min-duration-minutes:60}")
-    private int minDurationMinutes;
+    private final BookingRules bookingRules;
     /** 开始前多少分钟以内取消算违约 */
     @Value("${booking.cancel-free-minutes:15}")
     private int cancelFreeMinutes;
@@ -94,22 +90,8 @@ public class BookingServiceImpl implements BookingService {
     public BookingVO create(Long userId, CreateBookingRequest request) {
         LocalDateTime start = request.getStartTime();
         LocalDateTime end = request.getEndTime();
-        LocalDateTime now = LocalDateTime.now();
-
-        if (!start.isBefore(end)) {
-            throw new BusinessException(ResultCode.BOOKING_TIME_INVALID);
-        }
-        // 最短时长校验：时长从配置读，改 yaml 即可调整，不用动代码
-        if (Duration.between(start, end).toMinutes() < minDurationMinutes) {
-            throw new BusinessException(ResultCode.BOOKING_DURATION_TOO_SHORT,
-                    "单次预约时长不能少于 " + minDurationMinutes + " 分钟");
-        }
-        // 不限制跨天，开放时间校验就会失真（22:00-次日01:00 会被当成合法），这里直接拒绝
-        if (!start.toLocalDate().equals(end.toLocalDate())) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "一次预约必须在同一天内开始和结束");
-        }
-        if (!start.isAfter(now)) {
-            throw new BusinessException(ResultCode.BOOKING_TIME_PAST);
+        if (request.getSeatId() == null || start == null || end == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "座位和预约起止时间不能为空");
         }
 
         // 第 1 条 SQL 就锁座位：同一个座位的第二个请求会在这一行排队，
@@ -126,13 +108,8 @@ public class BookingServiceImpl implements BookingService {
         if (room == null) {
             throw new BusinessException(ResultCode.ROOM_NOT_FOUND);
         }
-        if (!RoomConstants.ROOM_STATUS_OPEN.equals(room.getStatus())) {
-            throw new BusinessException(ResultCode.ROOM_CLOSED);
-        }
-        if (start.toLocalTime().isBefore(room.getOpenTime()) || end.toLocalTime().isAfter(room.getCloseTime())) {
-            throw new BusinessException(ResultCode.OUT_OF_OPEN_TIME,
-                    "预约时间需在开放时间 " + room.getOpenTime() + " - " + room.getCloseTime() + " 之内");
-        }
+        LocalDateTime now = LocalDateTime.now();
+        bookingRules.checkBookingTime(room, start, end, now);
 
         User user = userMapper.selectById(userId);
         if (user == null) {
@@ -140,22 +117,22 @@ public class BookingServiceImpl implements BookingService {
         }
         checkCanBook(user, now);
 
-        // 每日次数限制：按"预约开始的那一天"算，已取消的不占名额
-        long sameDayCount = bookingMapper.countUserBookingsOnDay(userId,
-                start.toLocalDate().atStartOfDay(), start.toLocalDate().plusDays(1).atStartOfDay());
-        if (sameDayCount >= dailyLimit) {
-            throw new BusinessException(ResultCode.BOOKING_DAILY_LIMIT,
-                    start.toLocalDate() + " 已预约 " + sameDayCount + " 次，每人每天最多 " + dailyLimit + " 次");
-        }
+        bookingRules.checkDailyLimit(userId, start.toLocalDate());
+        checkConflicts(userId, seat.getId(), room, start, end);
+        return saveBooking(userId, seat, room, start, end);
+    }
 
-        if (bookingMapper.countSeatOverlap(seat.getId(), start, end) > 0) {
+    private void checkConflicts(Long userId, Long seatId, Room room, LocalDateTime start, LocalDateTime end) {
+        if (bookingMapper.countSeatOverlap(seatId, start, end) > 0) {
             throw new BusinessException(ResultCode.SEAT_ALREADY_BOOKED,
                     "该座位 " + fmt(start) + " - " + fmt(end) + " 已被预约。" + freeSeatHint(room, start, end));
         }
         if (bookingMapper.countUserOverlap(userId, start, end) > 0) {
             throw new BusinessException(ResultCode.BOOKING_TIME_CONFLICT);
         }
+    }
 
+    private BookingVO saveBooking(Long userId, Seat seat, Room room, LocalDateTime start, LocalDateTime end) {
         Booking booking = new Booking();
         booking.setBookingNo(nextBookingNo());
         booking.setUserId(userId);

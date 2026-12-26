@@ -60,7 +60,7 @@
           <section class="card">
             <div class="card-head">
               <span class="section-title">选择时段</span>
-              <span class="faint slot-tip">最短 {{ BOOKING_RULE.minDurationMinutes }} 分钟，30 分钟一档</span>
+              <span class="faint slot-tip">{{ BOOKING_RULE.minDurationMinutes }}–{{ BOOKING_RULE.maxDurationMinutes }} 分钟，30 分钟一档</span>
             </div>
             <div class="card-body">
               <div class="date-row">
@@ -70,7 +70,7 @@
                   type="button"
                   class="date-chip"
                   :class="{ 'is-active': item.value === date }"
-                  @click="date = item.value"
+                  @click="selectDate(item.value)"
                 >
                   <span class="date-day">{{ item.label }}</span>
                   <span class="date-num">{{ item.date }}</span>
@@ -78,7 +78,7 @@
               </div>
 
               <div class="time-row">
-                <el-select v-model="startTime" placeholder="开始时间" class="time-select">
+                <el-select v-model="startTime" :disabled="!startOptions.length" @change="loadFreeSeats" placeholder="开始时间" class="time-select">
                   <el-option
                     v-for="opt in startOptions"
                     :key="opt.value"
@@ -87,13 +87,12 @@
                   />
                 </el-select>
                 <span class="time-dash">至</span>
-                <el-select v-model="endTime" placeholder="结束时间" class="time-select">
+                <el-select v-model="endTime" :disabled="!endOptions.length" @change="loadFreeSeats" placeholder="结束时间" class="time-select">
                   <el-option
                     v-for="opt in endOptions"
                     :key="opt.value"
                     :label="opt.label"
                     :value="opt.value"
-                    :disabled="opt.minutes <= startMinutes"
                   />
                 </el-select>
                 <span v-if="durationMinutes > 0" class="duration-tag">
@@ -117,13 +116,13 @@
             </div>
             <div class="card-body">
               <SeatGrid
-                v-if="layout.seats.length"
+                v-if="layout.seats.length && freeIds"
                 :seats="displaySeats"
                 :row-count="layout.rowCount"
                 :col-count="layout.colCount"
                 :selected-id="selected?.id"
                 :recommended-ids="recommendations.map(item => item.id)"
-                :interactive="room.status === 'OPEN' && canBook"
+                :interactive="canPickSeat"
                 @select="onSelectSeat"
               />
               <div v-if="recommendations.length" class="recommend-list">
@@ -131,8 +130,10 @@
                   <b>#{{ index + 1 }} {{ item.seatNo }}</b><span>{{ item.score }}分 · {{ item.reasons.join('、') }}</span>
                 </div>
               </div>
+              <p v-if="recommendationError" class="slot-error">{{ recommendationError }}</p>
+              <p v-if="layout.seats.length && freeIds?.size === 0" class="slot-error">该时段暂无空位，请更换时段</p>
               <EmptyState
-                v-else
+                v-if="!layout.seats.length"
                 title="该自习室还没有座位"
                 sub="管理员生成座位后就能在这里选座"
               />
@@ -192,8 +193,8 @@
               </div>
               <ul class="rule-list">
                 <li><span>每日预约上限</span><b>{{ BOOKING_RULE.dailyLimit }} 次</b></li>
-                <li><span>单次最短时长</span><b>{{ BOOKING_RULE.minDurationMinutes }} 分钟</b></li>
-                <li><span>提前取消免扣分</span><b>开始前 {{ BOOKING_RULE.cancelFreeMinutes }} 分钟</b></li>
+                <li><span>单次时长</span><b>{{ BOOKING_RULE.minDurationMinutes }}–{{ BOOKING_RULE.maxDurationMinutes }} 分钟</b></li>
+                <li><span>取消免扣分</span><b>距开始超过 {{ BOOKING_RULE.cancelFreeMinutes }} 分钟</b></li>
                 <li><span>禁止预约分数线</span><b>{{ BOOKING_RULE.creditLimit }} 分</b></li>
               </ul>
             </div>
@@ -226,17 +227,18 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, toRefs } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, Refresh, Select, WarningFilled } from '@element-plus/icons-vue'
-import dayjs from 'dayjs'
+import { bookingDates, shortTime } from '@/utils/bookingTime'
+import { querySeats } from '@/api/seatQuery'
 import SeatGrid from '@/components/SeatGrid.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { bookingApi, roomApi, violationApi } from '@/api'
 import { useUserStore } from '@/stores/user'
-import { BOOKING_DAYS, BOOKING_RULE, ROOM_STATUS, SEAT_TYPE, SLOT_MINUTES } from '@/utils/constants'
-import { dayLabel, durationText, nextDays, timeRange, weekday } from '@/utils/format'
+import { BOOKING_RULE, ROOM_STATUS, SEAT_TYPE } from '@/utils/constants'
+import { durationText, timeRange, weekday } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -248,47 +250,21 @@ const room = ref(null)
 const layout = ref({ rowCount: 0, colCount: 0, seats: [] })
 const credit = ref(null)
 const pageLoading = ref(false)
-const freeLoading = ref(false)
 
-const date = ref(dayjs().format('YYYY-MM-DD'))
-const startTime = ref('')
-const endTime = ref('')
-const freeIds = ref(null)
-const recommendations = ref([])
-const slotError = ref('')
-const selected = ref(null)
+const dateOptions = bookingDates()
+const query = reactive({
+  sequence: 0, date: dateOptions[0].value, startTime: '', endTime: '', durationMinutes: 0,
+  startOptions: [], endOptions: [], freeIds: null, recommendations: [], selected: null,
+  slotError: '', recommendationError: '', freeLoading: false
+})
+const { date, startTime, endTime, durationMinutes, startOptions, endOptions,
+  freeIds, recommendations, selected, slotError, recommendationError, freeLoading } = toRefs(query)
 const submitting = ref(false)
 const successVisible = ref(false)
 const successInfo = ref({})
 
-const dateOptions = computed(() =>
-  nextDays(BOOKING_DAYS).map((value) => ({
-    value,
-    label: dayLabel(value),
-    date: dayjs(value).format('MM/DD')
-  }))
-)
-
-/** 时间下拉：按 30 分钟一档，从开放时间铺到关闭时间 */
-const timeOptions = computed(() => {
-  if (!room.value) return []
-  const open = toMinutes(room.value.openTime)
-  const close = toMinutes(room.value.closeTime)
-  const list = []
-  for (let m = open; m <= close; m += SLOT_MINUTES) {
-    list.push({ value: toValue(m), label: toLabel(m), minutes: m })
-  }
-  return list
-})
-
-const startOptions = computed(() => timeOptions.value.filter((o) => o.minutes < toMinutes(room.value?.closeTime)))
-const endOptions = computed(() => timeOptions.value)
-
-const startMinutes = computed(() => toMinutes(startTime.value))
-const endMinutes = computed(() => toMinutes(endTime.value))
-const durationMinutes = computed(() => Math.max(0, endMinutes.value - startMinutes.value))
-
 const canBook = computed(() => credit.value?.canBook !== false)
+const canPickSeat = computed(() => room.value?.status === 'OPEN' && canBook.value && freeIds.value !== null)
 
 const displaySeats = computed(() =>
   (layout.value.seats || []).map((seat) => {
@@ -300,11 +276,9 @@ const displaySeats = computed(() =>
 
 const canSubmit = computed(
   () =>
-    Boolean(selected.value) &&
+    selected.value && freeIds.value?.has(selected.value.id) &&
+    canPickSeat.value &&
     !slotError.value &&
-    durationMinutes.value >= BOOKING_RULE.minDurationMinutes &&
-    canBook.value &&
-    room.value?.status === 'OPEN' &&
     !submitting.value
 )
 
@@ -331,7 +305,7 @@ async function loadRoom() {
     room.value = roomRes.data
     layout.value = seatRes.data
     credit.value = creditRes?.data || null
-    applyDefaultSlot()
+    loadFreeSeats()
   } catch (e) {
     // 拦截器已提示，返回列表避免停在空白页
     router.replace('/home')
@@ -340,80 +314,19 @@ async function loadRoom() {
   }
 }
 
-/**
- * 默认时段：今天的下一个整半点开始，默认约 2 小时。
- * 如果今天已经过了可预约时间，直接跳到明天，省得学生点进来就看到"时间不在开放范围内"。
- */
-function applyDefaultSlot() {
-  if (!room.value) return
-  const open = toMinutes(room.value.openTime)
-  const close = toMinutes(room.value.closeTime)
-  const now = dayjs()
-  const nowMinutes = now.hour() * 60 + now.minute()
-
-  if (nowMinutes >= close - BOOKING_RULE.minDurationMinutes) {
-    date.value = dayjs().add(1, 'day').format('YYYY-MM-DD')
-    startTime.value = toValue(open)
-    endTime.value = toValue(Math.min(open + 120, close))
-    return
-  }
-
-  const rounded = Math.ceil(nowMinutes / SLOT_MINUTES) * SLOT_MINUTES
-  const start = Math.max(open, rounded)
-  startTime.value = toValue(start)
-  endTime.value = toValue(Math.min(start + 120, close))
+function loadFreeSeats() {
+  return querySeats(query, room.value, roomApi)
 }
 
-async function loadFreeSeats() {
-  if (!room.value) return
-  if (!startTime.value || !endTime.value || endMinutes.value <= startMinutes.value) {
-    freeIds.value = null
-    slotError.value = '请选择正确的开始和结束时间'
-    return
-  }
-  if (endMinutes.value - startMinutes.value < BOOKING_RULE.minDurationMinutes) {
-    freeIds.value = null
-    slotError.value = `单次预约不能少于 ${BOOKING_RULE.minDurationMinutes} 分钟`
-    return
-  }
-
-  freeLoading.value = true
-  try {
-    const res = await roomApi.freeSeats(roomId.value, {
-      date: date.value,
-      startTime: startTime.value,
-      endTime: endTime.value
-    })
-    freeIds.value = new Set((res.data || []).map((seat) => seat.id))
-    const recommended = await roomApi.recommendedSeats(roomId.value, { date: date.value, startTime: startTime.value, endTime: endTime.value, limit: 5 })
-    recommendations.value = recommended.data || []
-    slotError.value = ''
-  } catch (e) {
-    freeIds.value = null
-    slotError.value = e.message || '该时段查询失败'
-  } finally {
-    freeLoading.value = false
-  }
+function selectDate(value) {
+  date.value = value
+  loadFreeSeats()
 }
 
 function selectRecommendation(item) {
   const seat = displaySeats.value.find((value) => value.id === item.id)
-  if (seat?.status === 'FREE') onSelectSeat(seat)
+  if (canPickSeat.value && seat?.status === 'FREE') onSelectSeat(seat)
 }
-
-watch([date, startTime, endTime], () => {
-  selected.value = null
-  loadFreeSeats()
-})
-
-// 改了开始时间后，如果结束时间已经不在后面，自动顺延两小时，避免"结束早于开始"的死状态
-watch(startTime, (value) => {
-  if (!value || !room.value) return
-  const start = toMinutes(value)
-  if (toMinutes(endTime.value) <= start) {
-    endTime.value = toValue(Math.min(start + 120, toMinutes(room.value.closeTime)))
-  }
-})
 
 function onSelectSeat(seat) {
   selected.value = seat.status === 'FREE' ? seat : null
@@ -451,28 +364,6 @@ function goBookings() {
   router.push('/bookings')
 }
 
-/* ---------- 时间字符串工具 ---------- */
-function toMinutes(value) {
-  if (!value) return 0
-  const [h, m] = value.split(':').map(Number)
-  return h * 60 + (m || 0)
-}
-
-function toValue(minutes) {
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`
-}
-
-function toLabel(minutes) {
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-}
-
-function shortTime(value) {
-  return value ? value.slice(0, 5) : '—'
-}
 </script>
 
 <style scoped>

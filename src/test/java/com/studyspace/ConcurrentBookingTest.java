@@ -18,7 +18,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDate;
@@ -41,8 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest
-class ConcurrentBookingTest {
+class ConcurrentBookingTest extends DatabaseTest {
 
     private static final int CONCURRENCY = 12;
     private static final String PASSWORD_HASH_PLACEHOLDER = "$2a$10$test-placeholder-hash";
@@ -117,10 +115,10 @@ class ConcurrentBookingTest {
         }
         if (seatId != null) {
             bookingMapper.delete(new LambdaQueryWrapper<Booking>().eq(Booking::getSeatId, seatId));
-            seatMapper.deleteById(seatId);
+            jdbcTemplate.update("DELETE FROM seat WHERE id = ?", seatId);
         }
         userIds.forEach(userMapper::deleteById);
-        if (roomId != null) roomMapper.deleteById(roomId);
+        if (roomId != null) jdbcTemplate.update("DELETE FROM room WHERE id = ?", roomId);
     }
 
     @Test

@@ -21,6 +21,7 @@ import com.studyspace.entity.Seat;
 import com.studyspace.mapper.BookingMapper;
 import com.studyspace.mapper.RoomMapper;
 import com.studyspace.mapper.SeatMapper;
+import com.studyspace.service.BookingRules;
 import com.studyspace.service.RoomService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,6 +55,7 @@ public class RoomServiceImpl implements RoomService {
     private final RoomMapper roomMapper;
     private final SeatMapper seatMapper;
     private final BookingMapper bookingMapper;
+    private final BookingRules bookingRules;
     private final RoomListCacheStore roomListCache;
 
     @Override
@@ -221,21 +223,12 @@ public class RoomServiceImpl implements RoomService {
     }
 
     @Override
-    public List<SeatVO> listFreeSeats(Long roomId, LocalDate date, String startTime, String endTime) {
+    public List<SeatVO> listFreeSeats(Long roomId, LocalDate date, String startTime, String endTime, Long userId) {
         Room room = requireRoom(roomId);
-        if (!RoomConstants.ROOM_STATUS_OPEN.equals(room.getStatus())) {
-            throw new BusinessException(ResultCode.ROOM_CLOSED);
-        }
-
         LocalDateTime start = LocalDateTime.of(date, parseTime(startTime));
         LocalDateTime end = LocalDateTime.of(date, parseTime(endTime));
-        if (!start.isBefore(end)) {
-            throw new BusinessException(ResultCode.BOOKING_TIME_INVALID);
-        }
-        if (start.toLocalTime().isBefore(room.getOpenTime()) || end.toLocalTime().isAfter(room.getCloseTime())) {
-            throw new BusinessException(ResultCode.OUT_OF_OPEN_TIME,
-                    "查询时间需在开放时间 " + room.getOpenTime() + " - " + room.getCloseTime() + " 之内");
-        }
+        bookingRules.checkBookingTime(room, start, end, LocalDateTime.now());
+        bookingRules.checkDailyLimit(userId, date);
 
         // 停用的座位不参与查询（坏了/维修中）
         List<Seat> seats = seatMapper.selectList(new LambdaQueryWrapper<Seat>()
@@ -253,7 +246,7 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     public List<RecommendedSeatVO> recommendSeats(Long roomId, LocalDate date, String startTime, String endTime, int limit, Long userId) {
-        List<SeatVO> free = listFreeSeats(roomId, date, startTime, endTime);
+        List<SeatVO> free = listFreeSeats(roomId, date, startTime, endTime, userId);
         Map<String, Long> counts = new HashMap<>();
         for (Booking b : bookingMapper.selectList(new LambdaQueryWrapper<Booking>().eq(Booking::getUserId, userId)
                 .in(Booking::getStatus, "CHECKED_IN", "COMPLETED"))) {

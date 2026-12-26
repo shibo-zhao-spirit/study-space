@@ -91,7 +91,7 @@ public class RoomController {
                                           @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate date,
                                           @RequestParam String startTime,
                                           @RequestParam String endTime) {
-        return Result.success(roomService.listFreeSeats(id, date, startTime, endTime));
+        return Result.success(roomService.listFreeSeats(id, date, startTime, endTime, SecurityUtils.currentUserId()));
     }
 
     @GetMapping("/{id}/recommended-seats")

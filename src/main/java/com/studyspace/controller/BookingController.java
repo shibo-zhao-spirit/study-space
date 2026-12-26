@@ -52,7 +52,7 @@ public class BookingController {
         return Result.success(bookingService.detail(id, user.getId(), SecurityUtils.isAdmin(user)));
     }
 
-    /** A-17 取消预约：开始前 30 分钟以内取消会扣 10 分，管理员代取消不扣 */
+    /** 开始前 15 分钟内（含 15 分钟）取消扣分，管理员代取消免扣。 */
     @DeleteMapping("/{id}")
     public Result<BookingVO> cancel(@PathVariable Long id,
                                     @RequestParam(required = false) String reason) {

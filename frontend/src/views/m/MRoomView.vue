@@ -24,7 +24,7 @@
         type="button"
         class="m-chip"
         :class="{ 'is-active': date === item.value }"
-        @click="date = item.value"
+        @click="selectDate(item.value)"
       >
         <span class="chip-label">{{ item.label }}</span>
         <span class="chip-date">{{ item.date }}</span>
@@ -32,7 +32,7 @@
     </div>
 
     <!-- 时段 -->
-    <button class="slot-bar" type="button" @click="openSlotSheet">
+    <button class="slot-bar" type="button" :disabled="!startOptions.length" @click="openSlotSheet">
       <div class="slot-left">
         <el-icon :size="15"><Clock /></el-icon>
         <span class="slot-text">
@@ -40,7 +40,7 @@
         </span>
         <span class="slot-duration">{{ durationMinutes ? durationText(durationMinutes) : '' }}</span>
       </div>
-      <span class="slot-edit">修改</span>
+      <span v-if="startOptions.length" class="slot-edit">修改</span>
     </button>
 
     <p v-if="slotError" class="slot-error">{{ slotError }}</p>
@@ -65,7 +65,7 @@
       <div class="screen">讲台 / 前门</div>
 
       <MSeatGrid
-        v-if="layout.seats.length"
+        v-if="layout.seats.length && freeIds"
         :seats="displaySeats"
         :row-count="layout.rowCount"
         :col-count="layout.colCount"
@@ -79,7 +79,9 @@
           <b>#{{ index + 1 }} {{ item.seatNo }} · {{ item.score }}分</b><span>{{ item.reasons.join('、') }}</span>
         </button>
       </div>
-      <div v-else class="m-empty">座位布局加载中…</div>
+      <p v-if="recommendationError" class="slot-error">{{ recommendationError }}</p>
+      <div v-if="room && !layout.seats.length" class="m-empty">该自习室还没有座位</div>
+      <div v-else-if="freeIds?.size === 0" class="m-empty">该时段暂无空位，请更换时段</div>
 
       <div v-if="freeLoading" class="loading-hint">正在查询该时段的空闲座位…</div>
     </div>
@@ -117,8 +119,7 @@
             :key="`s-${opt.value}`"
             type="button"
             class="pick-chip"
-            :class="{ 'is-active': startTime === opt.value, 'is-disabled': opt.minutes >= closeMinutes }"
-            :disabled="opt.minutes >= closeMinutes"
+            :class="{ 'is-active': startTime === opt.value }"
             @click="setStart(opt.value)"
           >
             {{ opt.label }}
@@ -134,8 +135,7 @@
             :key="`e-${opt.value}`"
             type="button"
             class="pick-chip"
-            :class="{ 'is-active': endTime === opt.value, 'is-disabled': opt.minutes <= startMinutes }"
-            :disabled="opt.minutes <= startMinutes"
+            :class="{ 'is-active': endTime === opt.value }"
             @click="setEnd(opt.value)"
           >
             {{ opt.label }}
@@ -144,7 +144,7 @@
       </div>
 
       <p class="pick-tip">
-        单次预约不少于 {{ BOOKING_RULE.minDurationMinutes }} 分钟，同一天最多 {{ BOOKING_RULE.dailyLimit }} 次
+        单次 {{ BOOKING_RULE.minDurationMinutes }}–{{ BOOKING_RULE.maxDurationMinutes }} 分钟，30 分钟一档，同一天最多 {{ BOOKING_RULE.dailyLimit }} 次
       </p>
 
       <template #footer>
@@ -177,7 +177,7 @@
         </div>
       </div>
       <p class="confirm-tip">
-        请提前 {{ BOOKING_RULE.checkInEarlyMinutes }} 分钟到点签到，
+        开始前 {{ BOOKING_RULE.checkInEarlyMinutes }} 分钟起可签到，
         超过开始时间 {{ BOOKING_RULE.checkInLateMinutes }} 分钟未签到将记违约并扣信用分。
       </p>
       <template #footer>
@@ -217,16 +217,17 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, toRefs } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import dayjs from 'dayjs'
+import { bookingDates, shortTime } from '@/utils/bookingTime'
+import { querySeats } from '@/api/seatQuery'
 import { Clock, Refresh, Select, WarningFilled } from '@element-plus/icons-vue'
 import MNavBar from '@/components/m/MNavBar.vue'
 import MSheet from '@/components/m/MSheet.vue'
 import MSeatGrid from '@/components/m/MSeatGrid.vue'
 import { bookingApi, roomApi, violationApi } from '@/api'
-import { BOOKING_DAYS, BOOKING_RULE, ROOM_STATUS, SEAT_STATUS, SEAT_STATUS_ORDER, SEAT_TYPE, SLOT_MINUTES } from '@/utils/constants'
-import { dayLabel, durationText, nextDays, timeRange } from '@/utils/format'
+import { BOOKING_RULE, ROOM_STATUS, SEAT_STATUS, SEAT_STATUS_ORDER, SEAT_TYPE } from '@/utils/constants'
+import { dayLabel, durationText, timeRange } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -236,49 +237,22 @@ const room = ref(null)
 const layout = ref({ rowCount: 0, colCount: 0, seats: [] })
 const credit = ref(null)
 
-const date = ref(dayjs().format('YYYY-MM-DD'))
-const startTime = ref('')
-const endTime = ref('')
-const freeIds = ref(null)
-const recommendations = ref([])
-const freeLoading = ref(false)
-const slotError = ref('')
-const selected = ref(null)
-
+const dateOptions = bookingDates()
+const query = reactive({
+  sequence: 0, date: dateOptions[0].value, startTime: '', endTime: '', durationMinutes: 0,
+  startOptions: [], endOptions: [], freeIds: null, recommendations: [], selected: null,
+  slotError: '', recommendationError: '', freeLoading: false
+})
+const { date, startTime, endTime, durationMinutes, startOptions, endOptions,
+  freeIds, recommendations, selected, slotError, recommendationError, freeLoading } = toRefs(query)
 const slotSheet = ref(false)
 const submitSheet = ref(false)
 const successSheet = ref(false)
 const submitting = ref(false)
 const successInfo = ref({})
 
-const dateOptions = computed(() =>
-  nextDays(BOOKING_DAYS).map((value) => ({
-    value,
-    label: dayLabel(value),
-    date: dayjs(value).format('MM/DD')
-  }))
-)
-
-const openMinutes = computed(() => minutesOf(room.value?.openTime))
-const closeMinutes = computed(() => minutesOf(room.value?.closeTime))
-
-const timeOptions = computed(() => {
-  const list = []
-  for (let m = openMinutes.value; m <= closeMinutes.value; m += SLOT_MINUTES) {
-    list.push({ value: toValue(m), label: toLabel(m), minutes: m })
-  }
-  return list
-})
-
-const startOptions = computed(() => timeOptions.value)
-const endOptions = computed(() => timeOptions.value)
-
-const startMinutes = computed(() => minutesOf(startTime.value))
-const endMinutes = computed(() => minutesOf(endTime.value))
-const durationMinutes = computed(() => Math.max(0, endMinutes.value - startMinutes.value))
-
 const canBook = computed(() => credit.value?.canBook !== false)
-const canPickSeat = computed(() => room.value?.status === 'OPEN' && canBook.value)
+const canPickSeat = computed(() => room.value?.status === 'OPEN' && canBook.value && freeIds.value !== null)
 
 /** 用该时段的空闲集合覆盖座位状态，看到的就是"这个时段"的占用 */
 const displaySeats = computed(() =>
@@ -291,10 +265,9 @@ const displaySeats = computed(() =>
 
 const canSubmit = computed(
   () =>
-    Boolean(selected.value) &&
-    !slotError.value &&
-    durationMinutes.value >= BOOKING_RULE.minDurationMinutes &&
+    selected.value && freeIds.value?.has(selected.value.id) &&
     canPickSeat.value &&
+    !slotError.value &&
     !submitting.value
 )
 
@@ -318,74 +291,25 @@ async function load() {
     room.value = roomRes.data
     layout.value = seatRes.data
     credit.value = creditRes?.data || null
-    applyDefaultSlot()
+    loadFreeSeats()
   } catch (e) {
     router.replace('/m/home')
   }
 }
 
-/** 默认时段：今天下一个整半点起约 2 小时；今天来不及就顺延到明天 */
-function applyDefaultSlot() {
-  if (!room.value) return
-  const open = openMinutes.value
-  const close = closeMinutes.value
-  const now = dayjs()
-  const nowMinutes = now.hour() * 60 + now.minute()
-
-  if (nowMinutes >= close - BOOKING_RULE.minDurationMinutes) {
-    date.value = dayjs().add(1, 'day').format('YYYY-MM-DD')
-    startTime.value = toValue(open)
-    endTime.value = toValue(Math.min(open + 120, close))
-    return
-  }
-
-  const rounded = Math.ceil(nowMinutes / SLOT_MINUTES) * SLOT_MINUTES
-  const start = Math.max(open, rounded)
-  startTime.value = toValue(start)
-  endTime.value = toValue(Math.min(start + 120, close))
+function loadFreeSeats() {
+  return querySeats(query, room.value, roomApi)
 }
 
-async function loadFreeSeats() {
-  if (!room.value) return
-  if (!startTime.value || !endTime.value || endMinutes.value <= startMinutes.value) {
-    freeIds.value = null
-    slotError.value = '请选择正确的开始和结束时间'
-    return
-  }
-  if (endMinutes.value - startMinutes.value < BOOKING_RULE.minDurationMinutes) {
-    freeIds.value = null
-    slotError.value = `单次预约不能少于 ${BOOKING_RULE.minDurationMinutes} 分钟`
-    return
-  }
-
-  freeLoading.value = true
-  try {
-    const res = await roomApi.freeSeats(roomId.value, {
-      date: date.value,
-      startTime: startTime.value,
-      endTime: endTime.value
-    })
-    freeIds.value = new Set((res.data || []).map((seat) => seat.id))
-    const recommended = await roomApi.recommendedSeats(roomId.value, { date: date.value, startTime: startTime.value, endTime: endTime.value, limit: 5 })
-    recommendations.value = recommended.data || []
-    slotError.value = ''
-  } catch (e) {
-    freeIds.value = null
-    slotError.value = e.message || '该时段查询失败'
-  } finally {
-    freeLoading.value = false
-  }
+function selectDate(value) {
+  date.value = value
+  loadFreeSeats()
 }
 
 function selectRecommendation(item) {
   const seat = displaySeats.value.find((value) => value.id === item.id)
-  if (seat?.status === 'FREE') onSelect(seat)
+  if (canPickSeat.value && seat?.status === 'FREE') onSelect(seat)
 }
-
-watch([date, startTime, endTime], () => {
-  selected.value = null
-  loadFreeSeats()
-})
 
 function openSlotSheet() {
   slotSheet.value = true
@@ -402,14 +326,12 @@ function openSlotSheet() {
 
 function setStart(value) {
   startTime.value = value
-  // 结束时间跟着顺延，避免出现"结束早于开始"的死状态
-  if (endMinutes.value <= minutesOf(value)) {
-    endTime.value = toValue(Math.min(minutesOf(value) + 120, closeMinutes.value))
-  }
+  loadFreeSeats()
 }
 
 function setEnd(value) {
   endTime.value = value
+  loadFreeSeats()
 }
 
 function onSelect(seat) {
@@ -436,6 +358,7 @@ async function submit() {
     selected.value = null
     await loadFreeSeats()
   } catch (e) {
+    submitSheet.value = false
     await loadFreeSeats()
   } finally {
     submitting.value = false
@@ -444,33 +367,11 @@ async function submit() {
 
 function closeSuccess() {
   successSheet.value = false
-  router.replace('/m/bookings')
 }
 
 function goBookings() {
   successSheet.value = false
   router.replace('/m/bookings')
-}
-
-/* ---------- 时间工具（与桌面端同规则，HH:mm:ss 交给后端） ---------- */
-function minutesOf(value) {
-  if (!value) return 0
-  const [h, m] = String(value).split(':').map(Number)
-  return h * 60 + (m || 0)
-}
-
-function toValue(minutes) {
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`
-}
-
-function toLabel(minutes) {
-  return toValue(minutes).slice(0, 5)
-}
-
-function shortTime(value) {
-  return value ? String(value).slice(0, 5) : '—'
 }
 
 function roomStatusText(code) {
@@ -743,12 +644,6 @@ function roomStyle(code) {
   background: var(--brand-600);
   color: #fff;
   font-weight: 600;
-}
-
-.pick-chip.is-disabled {
-  background: #f7fafd;
-  color: var(--ink-300);
-  cursor: not-allowed;
 }
 
 .pick-tip {

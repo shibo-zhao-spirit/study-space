@@ -41,6 +41,8 @@ public enum ResultCode {
     BOOKING_ALREADY_STARTED(3011, "预约已开始，无法取消"),
     BOOKING_TIME_PAST(3012, "只能预约未来的时间段"),
     BOOKING_DURATION_TOO_SHORT(3013, "预约时长太短"),
+    BOOKING_DURATION_TOO_LONG(3014, "预约时长太长"),
+    BOOKING_DATE_OUT_OF_RANGE(3015, "日期超出可预约范围"),
 
     VIOLATION_NOT_FOUND(4001, "违约记录不存在"),
     VIOLATION_ALREADY_REVOKED(4002, "该违约记录已撤销，不能重复撤销"),

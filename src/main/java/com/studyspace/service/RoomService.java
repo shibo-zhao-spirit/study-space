@@ -38,7 +38,7 @@ public interface RoomService {
     SeatLayoutVO generateSeats(Long roomId, SeatBatchRequest request);
 
     /** 查某天某时段的空闲座位（A-13） */
-    List<SeatVO> listFreeSeats(Long roomId, LocalDate date, String startTime, String endTime);
+    List<SeatVO> listFreeSeats(Long roomId, LocalDate date, String startTime, String endTime, Long userId);
 
     List<RecommendedSeatVO> recommendSeats(Long roomId, LocalDate date, String startTime, String endTime, int limit, Long userId);
 }

@@ -61,22 +61,17 @@ export const NOTIFY_TYPE = {
   SYSTEM: { text: '系统消息', color: '#5f6b7a', bg: '#f1f5f9' }
 }
 
-/**
- * 预约规则展示文案
- * <p>与后端 application.yaml 的 booking.* / violation.* 对应，改规则时两处一起改。
- * 前端不拿这些数值做判断（能不能约以后端返回的 canBook、canCancel 为准），只用于页面提示。</p>
- */
+/** 两端按相同规则展示选项，提交时仍由后端按 application.yaml 复核。 */
 export const BOOKING_RULE = {
   dailyLimit: 3,
+  advanceDays: 7,
   minDurationMinutes: 60,
+  maxDurationMinutes: 240,
   cancelFreeMinutes: 15,
   checkInEarlyMinutes: 15,
   checkInLateMinutes: 15,
   creditLimit: 60
 }
-
-/** 可预约的天数范围（今天起 7 天） */
-export const BOOKING_DAYS = 7
 
 /** 时间粒度：30 分钟一档 */
 export const SLOT_MINUTES = 30

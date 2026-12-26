@@ -67,7 +67,8 @@
 
 ### 预约
 
-- 创建预约前依次校验：时间合法性 → 不能订过去的时间 → 在开放时间内 → 时长下限 → 座位是否停用 → 时段冲突 → 本人同时段重复 → 每日次数上限 → 信用分是否达标
+- 查空位、推荐和下单共用时段与次数校验。预约须在今天至第 7 天的同一天内，开始严格晚于当前时间，开放时段内可约 60～240 分钟，每日最多 3 次，已取消不计。
+- 电脑和手机从开门时刻起每 30 分钟列一档，接口仍接受具体时刻。服务器按完整起止时间复核，提交时另查信用、座位和本人冲突。
 - 冲突判定全程以 `booking` 表为准，座位表的状态只用于页面展示
 - 分页查询我的预约，支持按状态筛选
 - 取消预约：开始前 15 分钟以外免费取消；以内取消扣 10 分；管理员代取消不扣分
@@ -496,10 +497,25 @@ docker compose down -v
 
 测试文件：`src/test/java/com/studyspace/ConcurrentBookingTest.java`。测试创建 12 个用户、一个自习室和一个座位，使用线程池与 `CountDownLatch` 同时预约同一座位和时段；断言恰好 1 个请求成功，其余请求冲突，数据库中只有 1 条有效预约。测试数据由测试自行创建，并在结束后清理。
 
-前置条件：本地 MySQL 和 Redis 已启动，且已导入 `sql/init.sql` 中的 `study_space` 数据库。运行命令：
+测试使用本机 MySQL 的独立库 `study_space_test` 和 Redis 第 15 库。测试替换 RabbitMQ 发送端，关闭队列监听和定时任务，避免影响业务消息。首次运行时，可从已初始化的 `study_space` 复制六张空表。
+
+```sql
+CREATE DATABASE study_space_test CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+USE study_space_test;
+CREATE TABLE user LIKE study_space.user;
+CREATE TABLE room LIKE study_space.room;
+CREATE TABLE seat LIKE study_space.seat;
+CREATE TABLE booking LIKE study_space.booking;
+CREATE TABLE violation LIKE study_space.violation;
+CREATE TABLE notification LIKE study_space.notification;
+```
+
+在项目根目录运行以下命令。
 
 ```bash
-mvn -Dtest=ConcurrentBookingTest -DargLine="-Duser.timezone=Asia/Shanghai -Djava.net.preferIPv4Stack=true" test
+mvn test
+node --test frontend/test/*.test.js
+npm --prefix frontend run build
 ```
 
 最近一次结果：并发 12，成功 1，失败 11；失败均为 `SEAT_ALREADY_BOOKED(3004)`。测试汇总为 `Tests run: 1, Failures: 0, Errors: 0`。
@@ -562,6 +578,8 @@ npm run build    # 产物在 frontend/dist
 | --- | --- | --- |
 | `booking.daily-limit` | 3 | 每人每天最多预约次数 |
 | `booking.min-duration-minutes` | 60 | 单次预约最短时长（分钟） |
+| `booking.max-duration-minutes` | 240 | 单次预约最长时长（分钟） |
+| `booking.advance-days` | 7 | 最多提前几天，含今天共 8 个日期 |
 | `booking.cancel-free-minutes` | 15 | 开始前多少分钟以外取消免费 |
 | `booking.check-in-early-minutes` | 15 | 签到窗口：开始前多少分钟开放 |
 | `booking.check-in-late-minutes` | 15 | 签到窗口：开始后多少分钟截止 |
