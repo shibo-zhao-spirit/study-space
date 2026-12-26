@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.UUID;
 
 /**
  * JWT 工具：生成令牌、解析令牌
@@ -38,6 +39,8 @@ public class JwtUtil {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expireMinutes * 60 * 1000);
         return Jwts.builder()
+                // 同一秒内重新登录时，也不能让已失效的旧令牌重新生效。
+                .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))
                 .claim("studentNo", studentNo)
                 .claim("role", role)

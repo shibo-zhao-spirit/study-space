@@ -29,11 +29,15 @@ public class CreditService {
         }
     }
 
+    public boolean isRecoveryDue(User user, LocalDateTime now) {
+        return user.getCreditScore() != null && user.getCreditScore() < creditLimit
+                && user.getBanUntil() != null && !user.getBanUntil().isAfter(now);
+    }
+
     public UserVO userView(User user, LocalDateTime now) {
         UserVO view = UserVO.from(user);
         // 浏览资料或用户列表时只显示到期后的分数，避免逐人写库和发通知。
-        if (user.getCreditScore() != null && user.getCreditScore() < creditLimit
-                && user.getBanUntil() != null && !user.getBanUntil().isAfter(now)) {
+        if (isRecoveryDue(user, now)) {
             view.setCreditScore(creditLimit);
             view.setBanUntil(null);
         }

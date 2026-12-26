@@ -4,6 +4,7 @@ import com.studyspace.dto.PageResult;
 import com.studyspace.dto.RoomRequest;
 import com.studyspace.vo.RoomVO;
 import com.studyspace.dto.SeatBatchRequest;
+import com.studyspace.dto.UpdateSeatRequest;
 import com.studyspace.vo.SeatLayoutVO;
 import com.studyspace.vo.SeatVO;
 import com.studyspace.vo.RecommendedSeatVO;
@@ -36,6 +37,8 @@ public interface RoomService {
 
     /** 按几行几列批量生成座位（A-12，管理员） */
     SeatLayoutVO generateSeats(Long roomId, SeatBatchRequest request);
+
+    SeatVO updateSeat(Long seatId, UpdateSeatRequest request);
 
     /** 查某天某时段的空闲座位（A-13） */
     List<SeatVO> listFreeSeats(Long roomId, LocalDate date, String startTime, String endTime, Long userId);

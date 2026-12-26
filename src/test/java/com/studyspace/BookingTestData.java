@@ -1,6 +1,8 @@
 package com.studyspace;
 
 import com.studyspace.dto.CreateBookingRequest;
+import com.studyspace.dto.RoomRequest;
+import com.studyspace.dto.UpdateSeatRequest;
 import com.studyspace.constants.NotifyConstants;
 import com.studyspace.enums.NotifyEvent;
 import com.studyspace.mq.BookingNotifyMessage;
@@ -92,6 +94,30 @@ abstract class BookingTestData extends DatabaseTest {
         userMapper.insert(user);
         userIds.add(user.getId());
         return user.getId();
+    }
+
+    protected Long addAdmin() {
+        Long adminId = addStudent();
+        jdbc.update("UPDATE user SET role = 'ADMIN' WHERE id = ?", adminId);
+        return adminId;
+    }
+
+    protected RoomRequest roomChange(String status, int openHour, int closeHour) {
+        RoomRequest change = new RoomRequest();
+        change.setName("预约测试-" + suffix);
+        change.setBuilding("测试楼");
+        change.setFloor(1);
+        change.setStatus(status);
+        change.setOpenTime(LocalTime.of(openHour, 0));
+        change.setCloseTime(LocalTime.of(closeHour, 0));
+        return change;
+    }
+
+    protected UpdateSeatRequest seatChange(String type, String status) {
+        UpdateSeatRequest change = new UpdateSeatRequest();
+        change.setSeatType(type);
+        change.setStatus(status);
+        return change;
     }
 
     protected CreateBookingRequest request(Long seat, LocalDateTime from, LocalDateTime to) {

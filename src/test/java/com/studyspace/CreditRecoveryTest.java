@@ -167,7 +167,7 @@ class CreditRecoveryTest extends BookingTestData {
         request.setUserId(userId);
         request.setPoints(10);
         request.setReason("测试扣分");
-        Long operator = addStudent();
+        Long operator = addAdmin();
         Long violation = violationService.manualDeduct(operator, request).getId();
         User charged = userMapper.selectById(userId);
         assertEquals(50, charged.getCreditScore());

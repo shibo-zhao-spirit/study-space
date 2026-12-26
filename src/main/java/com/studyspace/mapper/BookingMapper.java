@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 /**
@@ -41,6 +42,15 @@ public interface BookingMapper extends BaseMapper<Booking> {
                                         @Param("startTime") LocalDateTime startTime,
                                         @Param("endTime") LocalDateTime endTime);
 
+    @Select("""
+            SELECT b.seat_id AS seatId, b.status AS status
+            FROM booking b
+            JOIN seat s ON s.id = b.seat_id AND s.deleted = 0
+            WHERE s.room_id = #{roomId} AND b.end_time > #{now}
+              AND (b.status = 'CHECKED_IN' OR (b.status = 'PENDING_CHECKIN' AND b.start_time <= #{now}))
+            """)
+    List<SeatOccupancy> selectCurrentOccupancy(@Param("roomId") Long roomId, @Param("now") LocalDateTime now);
+
     /** 某自习室有没有"待签到 / 使用中"的预约，删除自习室前要问一句 */
     @Select("""
             SELECT COUNT(*)
@@ -50,6 +60,19 @@ public interface BookingMapper extends BaseMapper<Booking> {
               AND b.status IN ('PENDING_CHECKIN', 'CHECKED_IN')
             """)
     long countActiveByRoom(@Param("roomId") Long roomId);
+
+    @Select("""
+            SELECT COUNT(*) FROM booking b JOIN seat s ON s.id = b.seat_id
+            WHERE s.room_id = #{roomId} AND b.status IN ('PENDING_CHECKIN', 'CHECKED_IN')
+              AND (TIME(b.start_time) < #{open} OR TIME(b.end_time) > #{close})
+            """)
+    long countOutsideHours(@Param("roomId") Long roomId, @Param("open") LocalTime open, @Param("close") LocalTime close);
+
+    @Select("SELECT COUNT(*) FROM booking WHERE seat_id = #{seatId} AND status IN ('PENDING_CHECKIN','CHECKED_IN')")
+    long countActiveBySeat(@Param("seatId") Long seatId);
+
+    @Select("SELECT COUNT(*) FROM booking WHERE user_id = #{userId} AND status IN ('PENDING_CHECKIN','CHECKED_IN')")
+    long countActiveByUser(@Param("userId") Long userId);
 
     /** 某自习室历史上有没有任何预约记录，重新生成座位前要问一句 */
     @Select("""

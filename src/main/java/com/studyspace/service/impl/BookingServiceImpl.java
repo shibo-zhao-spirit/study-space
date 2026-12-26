@@ -22,6 +22,7 @@ import com.studyspace.mapper.UserMapper;
 import com.studyspace.mq.NotifyMessages;
 import com.studyspace.mq.NotifyProducer;
 import com.studyspace.service.CreditService;
+import com.studyspace.service.BookingRules;
 import com.studyspace.service.BookingService;
 import com.studyspace.service.ViolationService;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -55,9 +57,7 @@ public class BookingServiceImpl implements BookingService {
     private final CreditService creditService;
     private final BookingCreationService bookingCreation;
 
-    /** 开始前多少分钟以内取消算违约 */
-    @Value("${booking.cancel-free-minutes:15}")
-    private int cancelFreeMinutes;
+    private final BookingRules bookingRules;
     /** 签到窗口：开始前多少分钟开放签到 */
     @Value("${booking.check-in-early-minutes:15}")
     private int checkInEarlyMinutes;
@@ -83,12 +83,33 @@ public class BookingServiceImpl implements BookingService {
 
     @Override
     public PageResult<BookingVO> pageMine(Long userId, int page, int size, String status) {
+        LambdaQueryWrapper<Booking> query = new LambdaQueryWrapper<Booking>().eq(Booking::getUserId, userId);
+        return pageBookings(query, page, size, status, userId, false);
+    }
+
+    @Override
+    public PageResult<BookingVO> pageAll(int page, int size, LocalDate date, String status, String keyword) {
+        LambdaQueryWrapper<Booking> query = new LambdaQueryWrapper<>();
+        if (date != null) {
+            query.ge(Booking::getStartTime, date.atStartOfDay())
+                    .lt(Booking::getStartTime, date.plusDays(1).atStartOfDay());
+        }
+        if (StringUtils.hasText(keyword)) {
+            List<Long> ids = userMapper.findIdsByKeyword(keyword.trim());
+            if (ids.isEmpty()) {
+                return PageResult.empty(Math.max(1, page), Math.min(Math.max(1, size), CommonConstants.MAX_PAGE_SIZE));
+            }
+            query.in(Booking::getUserId, ids);
+        }
+        return pageBookings(query, page, size, status, null, true);
+    }
+
+    private PageResult<BookingVO> pageBookings(LambdaQueryWrapper<Booking> wrapper, int page, int size,
+                                               String status, Long viewerId, boolean admin) {
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), CommonConstants.MAX_PAGE_SIZE);
 
-        LambdaQueryWrapper<Booking> wrapper = new LambdaQueryWrapper<Booking>()
-                .eq(Booking::getUserId, userId)
-                .eq(StringUtils.hasText(status), Booking::getStatus, status)
+        wrapper.eq(StringUtils.hasText(status), Booking::getStatus, status)
                 .orderByDesc(Booking::getCreateTime)
                 .orderByDesc(Booking::getId);
 
@@ -100,7 +121,11 @@ public class BookingServiceImpl implements BookingService {
         // 与资源模块一致：没引分页插件，用 LIMIT 手动分页，两个数字都是后端算的 int
         wrapper.last("LIMIT " + (long) (safePage - 1) * safeSize + ", " + safeSize);
         List<Booking> bookings = bookingMapper.selectList(wrapper);
-        return new PageResult<>(total, safePage, safeSize, assemble(bookings, userId, false));
+        List<BookingVO> list = assemble(bookings, viewerId, admin);
+        if (admin) {
+            for (BookingVO item : list) item.setCheckInCode(null);
+        }
+        return new PageResult<>(total, safePage, safeSize, list);
     }
 
     @Override
@@ -137,11 +162,15 @@ public class BookingServiceImpl implements BookingService {
         }
 
         // 开始前 cancel-free-minutes 以外免费取消；以内算违约；管理员代取消不扣学生分
-        boolean penalty = !admin && !now.isBefore(booking.getStartTime().minusMinutes(cancelFreeMinutes));
+        boolean penalty = bookingRules.hasCancelPenalty(booking.getStartTime(), now, admin);
 
-        String finalReason = StringUtils.hasText(reason)
-                ? truncate(reason.trim())
-                : (admin ? "管理员取消" : "用户主动取消");
+        String finalReason = StringUtils.hasText(reason) ? reason.trim() : "";
+        if (admin) {
+            finalReason = finalReason.isEmpty() ? "管理员代取消" : "管理员代取消：" + finalReason;
+        } else if (finalReason.isEmpty()) {
+            finalReason = "用户主动取消";
+        }
+        finalReason = truncate(finalReason);
         if (bookingMapper.markCancelled(bookingId, finalReason) == 0) {
             throw new BusinessException(ResultCode.BOOKING_STATUS_NOT_ALLOWED, "预约状态已变化，请刷新后重试");
         }
@@ -231,7 +260,7 @@ public class BookingServiceImpl implements BookingService {
         vo.setCanCheckIn(owner && pending && !now.isBefore(earliest) && !now.isAfter(latest));
         vo.setCanCheckOut(owner && using);
         vo.setCanCancel((owner || admin) && pending && now.isBefore(booking.getStartTime()));
-        vo.setCancelPenalty(!now.isBefore(booking.getStartTime().minusMinutes(cancelFreeMinutes)));
+        vo.setCancelPenalty(vo.isCanCancel() && bookingRules.hasCancelPenalty(booking.getStartTime(), now, admin));
 
         // 迟到判断和实际使用时长都用数据库里的真实时间算，不让前端自己算（前端拿的是手机时间）
         LocalDateTime checkIn = booking.getCheckInTime();

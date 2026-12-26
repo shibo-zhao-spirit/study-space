@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.studyspace.common.BusinessException;
 import com.studyspace.common.ResultCode;
 import com.studyspace.constants.UserConstants;
+import com.studyspace.constants.CommonConstants;
+import com.studyspace.dto.PageResult;
+import com.studyspace.mapper.BookingMapper;
 import com.studyspace.dto.ChangePasswordRequest;
 import com.studyspace.dto.LoginRequest;
 import com.studyspace.dto.RegisterRequest;
@@ -22,10 +25,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 用户业务实现
@@ -41,6 +48,7 @@ public class UserServiceImpl implements UserService {
     private final JwtUtil jwtUtil;
     private final LoginSessionStore loginSessionStore;
     private final CreditService creditService;
+    private final BookingMapper bookingMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -78,6 +86,7 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public LoginVO login(LoginRequest request) {
         String studentNo = request.getStudentNo().trim();
 
@@ -106,16 +115,21 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(ResultCode.ACCOUNT_NOT_FOUND,
                     "学号或密码错误，还可尝试 " + (maxTimes - failTimes) + " 次");
         }
-        if (user.getStatus() != null && user.getStatus() != UserConstants.STATUS_NORMAL) {
+        // 验密期间管理员可能刚禁用账号。锁后再确认，并在释放用户锁前写好会话。
+        User current = userMapper.selectByIdForUpdate(user.getId());
+        if (current == null || !current.getPassword().equals(user.getPassword())) {
+            throw new BusinessException(ResultCode.ACCOUNT_NOT_FOUND);
+        }
+        if (current.getStatus() != UserConstants.STATUS_NORMAL) {
             throw new BusinessException(ResultCode.ACCOUNT_DISABLED);
         }
 
         // 登录成功：清零失败计数，签发令牌，并写入 Redis（白名单 + 会话快照）
         loginSessionStore.clearFail(studentNo);
-        String token = jwtUtil.generateToken(user.getId(), user.getStudentNo(), user.getRole());
-        loginSessionStore.save(token, user, Duration.ofSeconds(jwtUtil.getExpiresInSeconds()));
-        log.info("登录成功：studentNo={}, userId={}", user.getStudentNo(), user.getId());
-        return new LoginVO(token, "Bearer", jwtUtil.getExpiresInSeconds(), creditService.userView(user, LocalDateTime.now()));
+        String token = jwtUtil.generateToken(current.getId(), current.getStudentNo(), current.getRole());
+        loginSessionStore.save(token, current, Duration.ofSeconds(jwtUtil.getExpiresInSeconds()));
+        log.info("登录成功：studentNo={}, userId={}", current.getStudentNo(), current.getId());
+        return new LoginVO(token, "Bearer", jwtUtil.getExpiresInSeconds(), creditService.userView(current, LocalDateTime.now()));
     }
 
     @Override
@@ -183,6 +197,60 @@ public class UserServiceImpl implements UserService {
         // 改密后销毁会话：旧令牌立即失效，必须用新密码重新登录（README「改密码后令牌立即失效」）
         loginSessionStore.destroyByUserId(userId);
         log.info("用户修改密码成功，旧会话已销毁：userId={}", userId);
+    }
+
+    @Override
+    public PageResult<UserVO> pageUsers(int page, int size, String keyword, Integer status) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.min(Math.max(1, size), CommonConstants.MAX_PAGE_SIZE);
+        LambdaQueryWrapper<User> query = new LambdaQueryWrapper<User>().eq(status != null, User::getStatus, status);
+        if (StringUtils.hasText(keyword)) {
+            String key = keyword.trim();
+            query.and(w -> w.like(User::getStudentNo, key).or().like(User::getNickname, key));
+        }
+        long total = userMapper.selectCount(query);
+        if (total == 0) {
+            return PageResult.empty(safePage, safeSize);
+        }
+        query.select(User::getId, User::getStudentNo, User::getNickname, User::getRole, User::getCreditScore,
+                        User::getBanUntil, User::getStatus)
+                .orderByAsc(User::getId)
+                .last("LIMIT " + (long) (safePage - 1) * safeSize + ", " + safeSize);
+        LocalDateTime now = LocalDateTime.now();
+        List<UserVO> list = new ArrayList<>();
+        for (User user : userMapper.selectList(query)) {
+            list.add(creditService.userView(user, now));
+        }
+        return new PageResult<>(total, safePage, safeSize, list);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateStatus(Long userId, Long operatorId, int status) {
+        if (status != 0 && status != UserConstants.STATUS_NORMAL) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "账号状态只能为 0 或 1");
+        }
+        User user = userMapper.selectByIdForUpdate(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "账号不存在");
+        }
+        if (userId.equals(operatorId) || !UserConstants.ROLE_STUDENT.equals(user.getRole())) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "只能启停其他学生的账号");
+        }
+        if (status == 0 && bookingMapper.countActiveByUser(userId) > 0) {
+            throw new BusinessException(ResultCode.USER_HAS_ACTIVE_BOOKING);
+        }
+        userMapper.update(new LambdaUpdateWrapper<User>().eq(User::getId, userId).set(User::getStatus, status));
+        if (status == 0) {
+            // 数据库回滚时保留原会话，避免禁用失败却让学生掉线。
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    loginSessionStore.destroyByUserId(userId);
+                }
+            });
+        }
+        log.info("修改学生状态：userId={}, status={}, operatorId={}", userId, status, operatorId);
     }
 
     private User requireUser(Long userId) {

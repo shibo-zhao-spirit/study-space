@@ -1,6 +1,6 @@
 # 静园自习室 · 前端
 
-校园自习室预约系统的前端界面，对应后端 `study-space` 的 21 个接口，学生端与管理端共用一套设计语言。
+校园自习室预约系统的前端界面，对接 `study-space` 后端，学生端与管理端共用一套设计语言。
 
 ## 技术栈
 
@@ -94,7 +94,9 @@ frontend/
 | 页面 | 路由 | 主要接口 |
 | --- | --- | --- |
 | 数据概览 | `/admin/dashboard` | `GET /api/rooms`、`GET /api/rooms/{id}/seats`、`GET /api/violations` |
-| 自习室管理 | `/admin/rooms` | `GET/POST/PUT/DELETE /api/rooms`、`POST /api/rooms/{id}/seats/batch` |
+| 自习室管理 | `/admin/rooms` | `GET/POST/PUT/DELETE /api/rooms`、`POST /api/rooms/{id}/seats/batch`、`PUT /api/admin/seats/{id}` |
+| 预约管理 | `/admin/bookings` | `GET /api/admin/bookings`、`DELETE /api/bookings/{id}` |
+| 用户管理 | `/admin/users` | `GET /api/admin/users`、`GET /api/admin/users/{id}/credit`、`PUT /api/admin/users/{id}/status` |
 | 违约管理 | `/admin/violations` | `GET /api/violations`、`POST /api/violations/{id}/revoke`、`POST /api/violations/manual` |
 
 ### 移动端（学生）
@@ -172,6 +174,6 @@ frontend/
 
 ## 已知限制
 
-- 后端没有「全部预约列表」接口，管理端不提供预约总览，只做自习室与违约的管理。
+- 用户管理页可按学号跳转到预约管理。禁用学生账号前需要先处理该学生的有效预约。
 - `POST /api/violations/manual` 需要学生 `userId`（数字），管理端在违约记录行上提供「再扣分」自动带入；手动新建时需手填 id。
 - 数据概览的数字由前端聚合现有接口得出，不是后端单独的统计接口。

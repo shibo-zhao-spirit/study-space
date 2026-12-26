@@ -11,6 +11,7 @@ import com.studyspace.dto.PageResult;
 import com.studyspace.dto.RoomRequest;
 import com.studyspace.vo.RoomVO;
 import com.studyspace.dto.SeatBatchRequest;
+import com.studyspace.dto.UpdateSeatRequest;
 import com.studyspace.vo.SeatLayoutVO;
 import com.studyspace.dto.SeatOccupancy;
 import com.studyspace.vo.SeatVO;
@@ -120,8 +121,9 @@ public class RoomServiceImpl implements RoomService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public RoomVO updateRoom(Long roomId, RoomRequest request) {
-        Room room = requireRoom(roomId);
         checkTimeRange(request);
+        Room room = lockRoomAndSeats(roomId);
+        checkRoomChange(room, request);
         checkNameUnique(request.getName().trim(), request.getBuilding().trim(), roomId);
 
         fill(room, request);
@@ -138,7 +140,7 @@ public class RoomServiceImpl implements RoomService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteRoom(Long roomId) {
-        Room room = requireRoom(roomId);
+        Room room = lockRoomAndSeats(roomId);
 
         // 有人正订着或正在用这间自习室，删了会留下指向不存在房间的预约单
         if (bookingMapper.countActiveByRoom(roomId) > 0) {
@@ -161,9 +163,8 @@ public class RoomServiceImpl implements RoomService {
                 .orderByAsc(Seat::getRowNo)
                 .orderByAsc(Seat::getColNo));
 
-        // 传两个 now：条件变成 start_time < now AND end_time > now，正好是"此刻正在占用"
-        LocalDateTime now = LocalDateTime.now();
-        Map<Long, String> occupancy = occupancyMap(roomId, now, now);
+        // 学生可能提前签到，当前布局要从签到成功时就显示使用中。
+        Map<Long, String> occupancy = occupancyMap(bookingMapper.selectCurrentOccupancy(roomId, LocalDateTime.now()));
 
         List<SeatVO> seatVos = seats.stream()
                 .map(seat -> SeatVO.from(seat, resolveStatus(seat, occupancy)))
@@ -182,7 +183,7 @@ public class RoomServiceImpl implements RoomService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public SeatLayoutVO generateSeats(Long roomId, SeatBatchRequest request) {
-        Room room = requireRoom(roomId);
+        Room room = lockRoomAndSeats(roomId);
         int rows = request.getRows();
         int cols = request.getCols();
 
@@ -223,6 +224,31 @@ public class RoomServiceImpl implements RoomService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public SeatVO updateSeat(Long seatId, UpdateSeatRequest request) {
+        if (request.getSeatType() == null && request.getStatus() == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "请选择座位类型或启停状态");
+        }
+        Seat seat = seatMapper.selectByIdForUpdate(seatId);
+        if (seat == null) {
+            throw new BusinessException(ResultCode.SEAT_NOT_FOUND);
+        }
+        if (RoomConstants.SEAT_STATUS_DISABLED.equals(request.getStatus())
+                && bookingMapper.countActiveBySeat(seatId) > 0) {
+            throw new BusinessException(ResultCode.SEAT_HAS_ACTIVE_BOOKING);
+        }
+        if (request.getSeatType() != null) {
+            seat.setSeatType(request.getSeatType());
+        }
+        if (request.getStatus() != null) {
+            seat.setStatus(request.getStatus());
+        }
+        seatMapper.updateById(seat);
+        LocalDateTime now = LocalDateTime.now();
+        return SeatVO.from(seat, resolveStatus(seat, occupancyMap(bookingMapper.selectCurrentOccupancy(seat.getRoomId(), now))));
+    }
+
+    @Override
     public List<SeatVO> listFreeSeats(Long roomId, LocalDate date, String startTime, String endTime, Long userId) {
         Room room = requireRoom(roomId);
         LocalDateTime start = LocalDateTime.of(date, parseTime(startTime));
@@ -237,7 +263,7 @@ public class RoomServiceImpl implements RoomService {
                 .orderByAsc(Seat::getRowNo)
                 .orderByAsc(Seat::getColNo));
 
-        Map<Long, String> occupancy = occupancyMap(roomId, start, end);
+        Map<Long, String> occupancy = occupancyMap(bookingMapper.selectOccupancy(roomId, start, end));
         return seats.stream()
                 .filter(seat -> !occupancy.containsKey(seat.getId()))
                 .map(seat -> SeatVO.from(seat, RoomConstants.SEAT_STATUS_FREE))
@@ -279,6 +305,29 @@ public class RoomServiceImpl implements RoomService {
     // ------------------------------------------------------------------
     // 私有方法
     // ------------------------------------------------------------------
+
+    private Room lockRoomAndSeats(Long roomId) {
+        Room room = roomMapper.selectByIdForUpdate(roomId);
+        if (room == null) {
+            throw new BusinessException(ResultCode.ROOM_NOT_FOUND);
+        }
+        // 下单只锁目标座位，整室变更要先锁住本室全部座位，再读取预约。
+        seatMapper.lockRoomSeats(roomId);
+        return room;
+    }
+
+    private void checkRoomChange(Room room, RoomRequest request) {
+        String status = request.getStatus() == null ? room.getStatus() : request.getStatus();
+        if (!RoomConstants.ROOM_STATUS_OPEN.equals(status) && bookingMapper.countActiveByRoom(room.getId()) > 0) {
+            throw new BusinessException(ResultCode.ROOM_HAS_ACTIVE_BOOKING);
+        }
+        LocalTime open = request.getOpenTime();
+        LocalTime close = request.getCloseTime();
+        boolean shortened = open.isAfter(room.getOpenTime()) || close.isBefore(room.getCloseTime());
+        if (shortened && bookingMapper.countOutsideHours(room.getId(), open, close) > 0) {
+            throw new BusinessException(ResultCode.ROOM_HOURS_CONFLICT);
+        }
+    }
 
     private Room requireRoom(Long roomId) {
         Room room = roomMapper.selectById(roomId);
@@ -342,9 +391,9 @@ public class RoomServiceImpl implements RoomService {
     }
 
     /** 把预约记录转成"座位 id → 占用状态"，同一座位多条时使用中优先 */
-    private Map<Long, String> occupancyMap(Long roomId, LocalDateTime start, LocalDateTime end) {
+    private Map<Long, String> occupancyMap(List<SeatOccupancy> records) {
         Map<Long, String> map = new HashMap<>();
-        for (SeatOccupancy item : bookingMapper.selectOccupancy(roomId, start, end)) {
+        for (SeatOccupancy item : records) {
             String old = map.get(item.getSeatId());
             if (old == null || BookingConstants.STATUS_CHECKED_IN.equals(item.getStatus())) {
                 map.put(item.getSeatId(), item.getStatus());

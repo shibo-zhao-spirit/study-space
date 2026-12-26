@@ -135,9 +135,19 @@ public class ViolationServiceImpl implements ViolationService {
     public CreditVO myCredit(Long userId) {
         LocalDateTime now = LocalDateTime.now();
         creditService.recoverIfExpired(userId, now);
+        return creditDetails(userId, now);
+    }
+
+    @Override
+    public CreditVO viewCredit(Long userId) {
+        return creditDetails(userId, LocalDateTime.now());
+    }
+
+    private CreditVO creditDetails(Long userId, LocalDateTime now) {
         User user = requireUser(userId);
-        int score = creditOf(user);
-        LocalDateTime banUntil = user.getBanUntil();
+        boolean due = creditService.isRecoveryDue(user, now);
+        int score = due ? creditLimit : creditOf(user);
+        LocalDateTime banUntil = due ? null : user.getBanUntil();
         boolean banned = banUntil != null && banUntil.isAfter(now);
         boolean disabled = user.getStatus() != UserConstants.STATUS_NORMAL;
         boolean canBook = !disabled && score >= creditLimit && !banned;
@@ -204,11 +214,7 @@ public class ViolationServiceImpl implements ViolationService {
         // 关键字搜的是用户表（学号或昵称），先查出命中的用户 id 再过滤违约记录。
         // 没命中任何一个用户时直接返回空页，不用再查一次 count
         if (StringUtils.hasText(keyword)) {
-            String kw = keyword.trim();
-            List<Long> matchedUserIds = userMapper.selectList(new LambdaQueryWrapper<User>()
-                            .select(User::getId)
-                            .and(w -> w.like(User::getNickname, kw).or().like(User::getStudentNo, kw)))
-                    .stream().map(User::getId).toList();
+            List<Long> matchedUserIds = userMapper.findIdsByKeyword(keyword.trim());
             if (matchedUserIds.isEmpty()) {
                 return PageResult.empty(safePage, safeSize);
             }

@@ -136,7 +136,36 @@
       </template>
     </el-dialog>
 
-    <!-- 批量生成座位 -->
+    <el-dialog v-model="layoutVisible" :title="currentRoom?.name + ' · 座位管理'" width="min(760px, 94vw)" top="7vh">
+      <div v-loading="loadingSeats" class="layout-panel">
+        <div class="layout-head">
+          <span>{{ layout.seats.length }} 个座位，显示当前使用状态</span>
+          <el-button :disabled="loadingSeats || savingSeat" @click="openBatch">批量生成座位</el-button>
+        </div>
+        <SeatGrid
+          v-if="layout.seats.length"
+          editing
+          :seats="layout.seats"
+          :row-count="layout.rowCount"
+          :col-count="layout.colCount"
+          :selected-id="selectedSeat?.id"
+          :interactive="!savingSeat"
+          :max-width="660"
+          @select="selectSeat"
+        />
+        <EmptyState v-else-if="!loadingSeats" title="还没有座位" sub="请先批量生成座位" />
+        <div v-if="selectedSeat" class="seat-editor">
+          <b>{{ selectedSeat.seatNo }}</b>
+          <el-select v-model="seatEdit.seatType" class="filter" aria-label="座位类型">
+            <el-option v-for="(type, key) in SEAT_TYPE" :key="key" :label="type.text" :value="key" />
+          </el-select>
+          <el-switch v-model="seatEdit.enabled" active-text="启用" inactive-text="停用" />
+          <el-button type="primary" :loading="savingSeat" @click="saveSeat">保存座位</el-button>
+        </div>
+        <p class="seat-tip">有待签到或使用中预约的座位不能停用。座位类型可以单独修改。</p>
+      </div>
+    </el-dialog>
+
     <el-dialog v-model="seatsVisible" title="批量生成座位" width="440px">
       <p class="seat-tip">
         {{ currentRoom?.name }} 当前有 <b>{{ currentRoom?.seatCount }}</b> 个座位。
@@ -173,8 +202,9 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import EmptyState from '@/components/EmptyState.vue'
-import { roomApi } from '@/api'
-import { ROOM_STATUS } from '@/utils/constants'
+import SeatGrid from '@/components/SeatGrid.vue'
+import { adminApi, roomApi } from '@/api'
+import { ROOM_STATUS, SEAT_TYPE } from '@/utils/constants'
 
 const list = ref([])
 const total = ref(0)
@@ -202,6 +232,12 @@ const seatsVisible = ref(false)
 const savingSeats = ref(false)
 const currentRoom = ref(null)
 const seatForm = reactive({ rows: 5, cols: 6 })
+const layoutVisible = ref(false)
+const layout = ref({ seats: [] })
+const selectedSeat = ref(null)
+const seatEdit = reactive({ seatType: 'NORMAL', enabled: true })
+const loadingSeats = ref(false)
+const savingSeat = ref(false)
 
 const rules = {
   name: [{ required: true, message: '请输入自习室名称', trigger: 'blur' }],
@@ -311,17 +347,71 @@ async function remove(row) {
   }
 }
 
-function openSeats(row) {
+async function openSeats(row) {
   currentRoom.value = row
-  seatForm.rows = Math.max(1, Math.min(26, Math.ceil(Math.sqrt(row.seatCount || 30))))
-  seatForm.cols = Math.max(1, Math.min(30, Math.ceil((row.seatCount || 30) / seatForm.rows)))
+  layout.value = { seats: [] }
+  selectedSeat.value = null
+  layoutVisible.value = true
+  loadingSeats.value = true
+  try {
+    const res = await roomApi.seats(row.id)
+    if (row.id === currentRoom.value.id) layout.value = res.data
+  } catch {
+    if (row.id === currentRoom.value.id) layoutVisible.value = false
+  } finally {
+    if (row.id === currentRoom.value.id) loadingSeats.value = false
+  }
+}
+
+function selectSeat(seat) {
+  selectedSeat.value = seat
+  seatEdit.seatType = seat.seatType
+  seatEdit.enabled = seat.status !== 'DISABLED'
+}
+
+async function saveSeat() {
+  const seat = selectedSeat.value
+  const change = {}
+  if (seatEdit.seatType !== seat.seatType) change.seatType = seatEdit.seatType
+  if (seatEdit.enabled !== (seat.status !== 'DISABLED')) {
+    change.status = seatEdit.enabled ? 'FREE' : 'DISABLED'
+  }
+  if (!change.status && !change.seatType) return ElMessage.info('座位信息没有变化')
+  savingSeat.value = true
+  try {
+    const res = await adminApi.updateSeat(seat.id, change)
+    Object.assign(seat, res.data)
+    if (selectedSeat.value?.id === seat.id) selectSeat(seat)
+    ElMessage.success(`${seat.seatNo} 已更新`)
+  } catch {
+    if (selectedSeat.value?.id === seat.id) selectSeat(seat)
+  } finally {
+    savingSeat.value = false
+  }
+}
+
+function openBatch() {
+  seatForm.rows = layout.value.rowCount || 5
+  seatForm.cols = layout.value.colCount || 6
+  currentRoom.value.seatCount = layout.value.seats.length
   seatsVisible.value = true
 }
 
 async function saveSeats() {
+  if (layout.value.seats.length) {
+    try {
+      await ElMessageBox.confirm('重新生成会替换当前全部座位及类型设置，确定继续吗？', '重新生成座位', {
+        type: 'warning', confirmButtonText: '确认替换', cancelButtonText: '取消'
+      })
+    } catch {
+      return
+    }
+  }
   savingSeats.value = true
   try {
     const res = await roomApi.generateSeats(currentRoom.value.id, { ...seatForm })
+    layout.value = res.data
+    selectedSeat.value = null
     ElMessage.success(`已生成 ${res.data.seatCount} 个座位`)
     seatsVisible.value = false
     await load()
@@ -334,6 +424,34 @@ async function saveSeats() {
 </script>
 
 <style scoped>
+.layout-panel {
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.layout-head, .seat-editor {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.layout-head {
+  justify-content: space-between;
+}
+
+.seat-editor {
+  background: var(--brand-50);
+  border-radius: 10px;
+  margin-top: 18px;
+  padding: 16px;
+}
+
+.seat-editor .el-button {
+  margin-left: auto;
+}
+
 .toolbar {
   display: flex;
   align-items: center;

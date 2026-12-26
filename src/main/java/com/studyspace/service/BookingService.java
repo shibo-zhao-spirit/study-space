@@ -4,6 +4,8 @@ import com.studyspace.vo.BookingVO;
 import com.studyspace.dto.CreateBookingRequest;
 import com.studyspace.dto.PageResult;
 
+import java.time.LocalDate;
+
 /**
  * 预约业务（F-09 ~ F-11，A-14 ~ A-17）
  *
@@ -17,6 +19,8 @@ public interface BookingService {
 
     /** 我的预约列表，可按状态筛选（A-15） */
     PageResult<BookingVO> pageMine(Long userId, int page, int size, String status);
+
+    PageResult<BookingVO> pageAll(int page, int size, LocalDate date, String status, String keyword);
 
     /** 预约详情，本人或管理员才能看（A-16） */
     BookingVO detail(Long bookingId, Long viewerId, boolean admin);

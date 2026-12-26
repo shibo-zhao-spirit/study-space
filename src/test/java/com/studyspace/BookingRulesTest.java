@@ -13,7 +13,7 @@ import java.time.LocalTime;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BookingRulesTest {
-    private final BookingRules rules = new BookingRules(null, 7, 60, 240, 3);
+    private final BookingRules rules = new BookingRules(null, 7, 60, 240, 3, 15);
     private final LocalDateTime now = LocalDateTime.of(2026, 12, 25, 13, 56);
     private final LocalDateTime start = now.withHour(14).withMinute(0);
     private final Room room = new Room();
@@ -23,6 +23,13 @@ class BookingRulesTest {
         room.setStatus("OPEN");
         room.setOpenTime(LocalTime.of(8, 0));
         room.setCloseTime(LocalTime.of(22, 0));
+    }
+
+    @Test
+    void cancellationAtExactlyFifteenMinutesCostsCreditOnlyForStudent() {
+        assertFalse(rules.hasCancelPenalty(start, start.minusMinutes(15).minusSeconds(1), false));
+        assertTrue(rules.hasCancelPenalty(start, start.minusMinutes(15), false));
+        assertFalse(rules.hasCancelPenalty(start, start.minusMinutes(10), true));
     }
 
     @Test

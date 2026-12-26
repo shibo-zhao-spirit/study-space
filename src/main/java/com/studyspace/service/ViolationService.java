@@ -43,6 +43,8 @@ public interface ViolationService {
      */
     CreditVO myCredit(Long userId);
 
+    CreditVO viewCredit(Long userId);
+
     /**
      * 我的违约记录分页（学生视角，只能看自己的）
      *

@@ -82,6 +82,18 @@ const routes = [
         meta: { title: '自习室管理', group: 'admin', role: 'ADMIN' }
       },
       {
+        path: 'admin/bookings',
+        name: 'admin-bookings',
+        component: () => import('@/views/admin/BookingManageView.vue'),
+        meta: { title: '预约管理', group: 'admin', role: 'ADMIN' }
+      },
+      {
+        path: 'admin/users',
+        name: 'admin-users',
+        component: () => import('@/views/admin/UserManageView.vue'),
+        meta: { title: '用户管理', group: 'admin', role: 'ADMIN' }
+      },
+      {
         path: 'admin/violations',
         name: 'admin-violations',
         component: () => import('@/views/admin/ViolationManageView.vue'),

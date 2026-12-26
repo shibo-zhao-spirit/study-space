@@ -6,10 +6,15 @@ import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.List;
+
 /**
  * 座位 Mapper
  */
 public interface SeatMapper extends BaseMapper<Seat> {
+
+    @Select("SELECT id FROM seat WHERE room_id = #{roomId} AND deleted = 0 ORDER BY id FOR UPDATE")
+    List<Long> lockRoomSeats(@Param("roomId") Long roomId);
 
     /**
      * 把座位这一行锁住，锁到事务提交才释放（SELECT ... FOR UPDATE）

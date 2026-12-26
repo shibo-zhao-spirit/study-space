@@ -18,17 +18,24 @@ public class BookingRules {
     private final int minDurationMinutes;
     private final int maxDurationMinutes;
     private final int dailyLimit;
+    private final int cancelFreeMinutes;
 
     public BookingRules(BookingMapper bookingMapper,
                         @Value("${booking.advance-days}") int advanceDays,
                         @Value("${booking.min-duration-minutes}") int minDurationMinutes,
                         @Value("${booking.max-duration-minutes}") int maxDurationMinutes,
-                        @Value("${booking.daily-limit}") int dailyLimit) {
+                        @Value("${booking.daily-limit}") int dailyLimit,
+                        @Value("${booking.cancel-free-minutes}") int cancelFreeMinutes) {
         this.bookingMapper = bookingMapper;
         this.advanceDays = advanceDays;
         this.minDurationMinutes = minDurationMinutes;
         this.maxDurationMinutes = maxDurationMinutes;
         this.dailyLimit = dailyLimit;
+        this.cancelFreeMinutes = cancelFreeMinutes;
+    }
+
+    public boolean hasCancelPenalty(LocalDateTime start, LocalDateTime now, boolean admin) {
+        return !admin && !now.isBefore(start.minusMinutes(cancelFreeMinutes));
     }
 
     public void checkBookingTime(Room room, LocalDateTime start, LocalDateTime end, LocalDateTime now) {

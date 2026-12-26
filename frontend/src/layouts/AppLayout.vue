@@ -103,6 +103,7 @@ import {
   SwitchButton,
   Tickets,
   User,
+  UserFilled,
   Warning
 } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
@@ -136,6 +137,8 @@ const adminMenu = [
     items: [
       { path: '/admin/dashboard', label: '数据概览', icon: DataLine },
       { path: '/admin/rooms', label: '自习室管理', icon: OfficeBuilding },
+      { path: '/admin/bookings', label: '预约管理', icon: Tickets },
+      { path: '/admin/users', label: '用户管理', icon: UserFilled },
       { path: '/admin/violations', label: '违约管理', icon: Warning }
     ]
   },

@@ -2,6 +2,7 @@ package com.studyspace.service;
 
 import com.studyspace.dto.ChangePasswordRequest;
 import com.studyspace.dto.LoginRequest;
+import com.studyspace.dto.PageResult;
 import com.studyspace.dto.RegisterRequest;
 import com.studyspace.dto.UpdateProfileRequest;
 import com.studyspace.vo.LoginVO;
@@ -23,6 +24,10 @@ public interface UserService {
 
     /** 查看自己的资料（F-03） */
     UserVO getProfile(Long userId);
+
+    PageResult<UserVO> pageUsers(int page, int size, String keyword, Integer status);
+
+    void updateStatus(Long userId, Long operatorId, int status);
 
     /** 修改自己的昵称、邮箱、手机号（F-03） */
     UserVO updateProfile(Long userId, UpdateProfileRequest request);

@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 用户 Mapper
@@ -21,6 +22,12 @@ public interface UserMapper extends BaseMapper<User> {
 
     @Select("SELECT * FROM `user` WHERE id = #{id} FOR UPDATE")
     User selectByIdForUpdate(@Param("id") Long id);
+
+    @Select("""
+            SELECT id FROM `user`
+            WHERE student_no LIKE CONCAT('%', #{keyword}, '%') OR nickname LIKE CONCAT('%', #{keyword}, '%')
+            """)
+    List<Long> findIdsByKeyword(@Param("keyword") String keyword);
 
     @Update("""
             UPDATE `user` SET credit_score = #{limit}, ban_until = NULL, update_time = NOW()

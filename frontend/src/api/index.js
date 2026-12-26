@@ -38,7 +38,14 @@ export const roomApi = {
   recommendedSeats: (id, params) => request.get(`/rooms/${id}/recommended-seats`, { params, silent: true })
 }
 
-export const adminApi = { statistics: (params) => request.get('/admin/statistics', { params }) }
+export const adminApi = {
+  statistics: (params) => request.get('/admin/statistics', { params }),
+  updateSeat: (id, data) => request.put(`/admin/seats/${id}`, data),
+  bookings: (params) => request.get('/admin/bookings', { params }),
+  users: (params) => request.get('/admin/users', { params }),
+  credit: (id) => request.get(`/admin/users/${id}/credit`),
+  updateUserStatus: (id, status) => request.put(`/admin/users/${id}/status`, { status })
+}
 
 /* ---------------- 预约 A-14 ~ A-17 ---------------- */
 export const bookingApi = {

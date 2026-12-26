@@ -4,9 +4,12 @@
       <div class="seat-grid" :style="gridStyle">
         <template v-for="(cell, index) in cells" :key="index">
           <div v-if="!cell" class="seat-gap"></div>
-          <div
+          <button
             v-else
+            type="button"
             class="seat"
+            :aria-label="titleOf(cell)"
+            :disabled="!canClick(cell)"
             :class="[
               `is-${cell.status.toLowerCase()}`,
               { 'is-selected': cell.id === selectedId, 'is-clickable': canClick(cell) }
@@ -23,7 +26,7 @@
             <span v-if="cell.id === selectedId" class="seat-check">
               <el-icon :size="12"><Select /></el-icon>
             </span>
-          </div>
+          </button>
         </template>
       </div>
     </div>
@@ -33,7 +36,7 @@
         <i class="legend-dot" :style="{ background: SEAT_STATUS[key].color }"></i>
         {{ SEAT_STATUS[key].text }}
       </span>
-      <span class="legend-item legend-tip">点击空闲座位即可选中</span>
+      <span class="legend-item legend-tip">{{ editing ? '点击任意座位编辑' : '点击空闲座位即可选中' }}</span>
     </div>
   </div>
 </template>
@@ -56,9 +59,10 @@ const props = defineProps({
   colCount: { type: Number, default: 0 },
   selectedId: { type: [Number, String], default: null },
   interactive: { type: Boolean, default: true },
+  editing: { type: Boolean, default: false },
   showLegend: { type: Boolean, default: true },
-  maxWidth: { type: Number, default: 560 }
-  ,recommendedIds: { type: Array, default: () => [] }
+  maxWidth: { type: Number, default: 560 },
+  recommendedIds: { type: Array, default: () => [] }
 })
 
 const emit = defineEmits(['select'])
@@ -103,7 +107,7 @@ function showTypeMark(seat) {
 }
 
 function canClick(seat) {
-  return props.interactive && seat.status === 'FREE'
+  return props.interactive && (props.editing || seat.status === 'FREE')
 }
 
 function titleOf(seat) {
@@ -141,6 +145,8 @@ function titleOf(seat) {
 }
 
 .seat {
+  padding: 0;
+  font-family: inherit;
   position: relative;
   border-radius: 10px;
   border: 1px solid transparent;
@@ -212,6 +218,9 @@ function titleOf(seat) {
   background: #f4f2ec;
   color: #a8a49a;
   border-color: #e6e2d8;
+}
+
+.seat:disabled {
   cursor: not-allowed;
 }
 
