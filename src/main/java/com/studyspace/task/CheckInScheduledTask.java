@@ -8,18 +8,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/**
- * 签到相关的定时任务（F-14）
- *
- * <p>每分钟跑一次，两件事：</p>
- * <ul>
- *   <li>超过签到截止时间还是"待签到"的预约 → 判违约、扣 10 分、释放座位；</li>
- *   <li>已签到但过了结束时间的预约 → 自动完成，不用学生手动点签退。</li>
- * </ul>
- *
- * <p>为什么不放在一个事务里批量处理：一条出错不能影响其他条。
- * 这里循环调用 service 的单条方法，每次都是独立事务（Spring 代理生效）。</p>
- */
+/** 定期处理超时未签到和到期未签退的预约，避免持续占座。 */
 @Slf4j
 @Component
 @RequiredArgsConstructor

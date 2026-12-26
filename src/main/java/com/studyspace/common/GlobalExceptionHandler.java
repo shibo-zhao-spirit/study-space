@@ -9,11 +9,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/**
- * 全局异常处理
- * <p>约定：业务异常统一返回 HTTP 200 + code(非 0)，前端只看 code；
- * 只有"没登录 / 没权限"由 Spring Security 返回 401、403。</p>
- */
+/** 业务异常通过响应体返回错误码，认证和权限错误由安全过滤器处理。 */
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {

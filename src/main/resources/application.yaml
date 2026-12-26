@@ -13,9 +13,7 @@ spring:
       minimum-idle: 5
       maximum-pool-size: 20
       connection-timeout: 30000
-  # Redis：存登录状态（白名单 + 会话快照）、登录失败次数和通知、提醒去重标记
-  # 默认连本机；要换实例（比如虚拟机）设环境变量即可，不必改代码：
-  #   换实例：REDIS_HOST=x.x.x.x REDIS_PASSWORD=xxx
+  # Redis 用于登录会话、登录失败计数、通知和提醒去重。
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
@@ -26,11 +24,7 @@ spring:
       timeout: 3s
       lettuce:
         shutdown-timeout: 200ms
-  # RabbitMQ：预约通知的异步投递。默认连本机。
-  # 注意 guest 账号受 loopback_users 限制，只允许本机连接；
-  # 要连别的机器必须建远程账号并覆盖下面的用户名密码
-  # 连接工厂、RabbitTemplate、RabbitAdmin、监听容器工厂都由 Spring Boot 按这里的属性自动装配，
-  # mq/RabbitMqConfig 只声明交换机/队列/绑定，不再手写这些 bean
+  # 远程连接 RabbitMQ 时使用允许远程登录的账号。
   rabbitmq:
     host: ${RABBITMQ_HOST:127.0.0.1}
     port: ${RABBITMQ_PORT:5672}
@@ -39,15 +33,12 @@ spring:
     virtual-host: ${RABBITMQ_VHOST:/}
     listener:
       simple:
-        # 一次预取多少条：太大容易让一个消费者独占队列，太小会增加网络往返
+        # 控制单次预取量，避免单个消费者独占队列。
         prefetch: 10
         acknowledge-mode: auto
-        # 关键：重试用尽后不把消息塞回队列，由队列的 dead-letter 参数转到 study.notify.dlq
-        # 设成 true 的话失败消息会在主队列里无限循环，把后面的正常消息全堵住
+        # 重试用尽后转入死信队列，避免失败消息反复入队。
         default-requeue-rejected: false
         retry:
-          # 开启后重试用尽会抛 AmqpRejectAndDontRequeueException（等价于以前手写的
-          # RejectAndDontRequeueRecoverer），消息随即进死信队列
           enabled: true
           # 总尝试次数（含首次）：3 表示首次 + 重试 2 次
           max-attempts: 3
@@ -58,8 +49,6 @@ spring:
 
 mybatis-plus:
   configuration:
-    #开启驼峰命名
-    # 数据库下划线字段 -> Java 驼峰属性，如 student_no -> studentNo
     map-underscore-to-camel-case: true
   global-config:
     banner: false
@@ -70,7 +59,7 @@ mybatis-plus:
       logic-delete-value: 1
       logic-not-delete-value: 0
 
-# JWT 配置：secret 至少 32 个字符（HS256 要求），生产环境请放到环境变量里
+# JWT 签名密钥至少 32 字节。
 jwt:
   secret: study-space-jwt-secret-key-2026-campus-room-booking-system
   expire-minutes: 120
@@ -81,12 +70,11 @@ login:
   max-fail-times: 5
   # 锁定时长（分钟）
   lock-minutes: 5
-  # 失败次数统计窗口（分钟）：15 分钟内没再失败，计数自动清零
+  # 从首次失败起统计，窗口到期后重新计数。
   fail-window-minutes: 15
   # 同一账号是否只允许一个有效会话（新登录把旧登录顶下线）
   single-session: true
 
-# 预约规则：改这里就能调整业务参数，不用改 Java 代码
 booking:
   # 每人每天最多预约几次
   daily-limit: 3
@@ -95,17 +83,15 @@ booking:
   max-duration-minutes: 240
   # 今天也能预约，所以页面共有 8 个日期
   advance-days: 7
-  # 开始前多少分钟以外取消免费；以内取消算违约
+  # 恰好达到阈值时学生取消仍扣分。
   cancel-free-minutes: 15
   # 签到窗口：开始前 15 分钟开放、开始后 15 分钟截止，共 30 分钟
   check-in-early-minutes: 15
   check-in-late-minutes: 15
-  # 信用分低于 limit 不能预约，并禁止预约 ban-days 天
-  # 违约模块扣分后也按这两个值决定要不要禁约，两处读同一份配置
+  # 扣分和恢复共用同一信用门槛。
   credit-limit: 60
   ban-days: 7
 
-# 违约规则：扣多少分、信用分页展示多少天，都在这里调，不用改 Java
 violation:
   # 超时未签到扣多少分
   no-show-deduct: 10
@@ -118,11 +104,8 @@ violation:
   # 信用分页最多带多少条明细，再多就走违约记录分页接口
   recent-limit: 20
 
-# 预约通知：MQ 里的交换机、队列名写在 NotifyConstants 里，
-# 消费策略（prefetch、重试、requeue）在 spring.rabbitmq.listener.simple 下，这里只放业务节奏
 notify:
-  # 预约开始前多少分钟发"即将开始"提醒。
-  # 与 booking.check-in-early-minutes 保持一致：签到窗口一开就提醒，学生点开就能签
+  # 与提前签到时间保持一致，学生收到提醒即可签到。
   remind-minutes: 15
 
 logging:

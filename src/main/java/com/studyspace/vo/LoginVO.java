@@ -3,9 +3,6 @@ package com.studyspace.vo;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
-/**
- * 登录成功返回：令牌 + 用户信息
- */
 @Data
 @AllArgsConstructor
 public class LoginVO {

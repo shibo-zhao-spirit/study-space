@@ -178,7 +178,6 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 })
 })
 
-/* ---------------- 手机 / 电脑视图切换 ---------------- */
 
 /** 桌面地址 → 对应的手机地址 */
 const MOBILE_ROUTE_MAP = {
@@ -243,7 +242,7 @@ router.beforeEach((to) => {
     return isMobileRoute(to.path) ? '/m/home' : '/home'
   }
 
-  // 管理员进学生页面没有意义，统一回控制台
+  // 管理员可进入个人资料页，访问其他学生页面时返回控制台。
   if (store.isAdmin && to.meta.group === 'student' && to.name !== 'profile' && to.name !== 'm-profile') {
     return '/admin/dashboard'
   }

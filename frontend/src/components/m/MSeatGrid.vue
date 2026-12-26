@@ -25,12 +25,7 @@
 <script setup>
 import { computed } from 'vue'
 
-/**
- * 移动端座位网格
- * <p>按 rowCount × colCount 铺二维网格，缺格留空当走廊；
- * 列数超过 9 时改为固定 34px 列宽并横向滚动，否则格子会被压成一条。
- * 状态色统一取自 utils/constants，与桌面端是同一套。</p>
- */
+/** 按行列号保留空位，便于在手机上辨认座位位置。 */
 const props = defineProps({
   seats: { type: Array, default: () => [] },
   rowCount: { type: Number, default: 0 },

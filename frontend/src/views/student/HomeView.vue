@@ -159,12 +159,7 @@ async function load() {
   }
 }
 
-/**
- * 每个房间的实时空位
- * <p>列表接口只给座位总数，不给占用情况；这里对当前页的房间各查一次座位，
- * 汇总成"空闲 / 已约 / 使用中 / 停用"，卡片底部那条进度就能反映真实状态。
- * 房间数量不多（当前页 9 个），并发查询完全够用；房间规模变大时应该换成后端一次性聚合。</p>
- */
+/** 列表只有座位总数，每间房的实时占用需要从座位布局汇总。 */
 function loadStats() {
   rooms.value.forEach(async (room) => {
     try {
@@ -216,7 +211,6 @@ function goRoom(room) {
   width: 240px;
 }
 
-/* ---------- 接下来的安排 ---------- */
 .now-card {
   background: #fff;
   border: 1px solid var(--line);

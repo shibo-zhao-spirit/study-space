@@ -22,33 +22,14 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 通知业务实现
- *
- * <p>写入口 {@link #handleEvent} 是 MQ 消费端唯一调用的方法，它做了三件事，
- * 顺序不能换：</p>
- * <ol>
- *   <li><b>认事件</b>：消息里的 event 转不成枚举说明是脏数据，记日志跳过，不能让消费者抛异常；</li>
- *   <li><b>去重</b>：用 messageId 在 Redis 里占位。RabbitMQ 是"至少一次"投递，
- *       消费者处理完还没 ack 就挂掉的话消息会重投，不去重就会出现两条一模一样的通知；</li>
- *   <li><b>渲染并落库</b>：正文按事件类型拼，长度超过 500 字截断（对齐表字段长度）。</li>
- * </ol>
- *
- * <p>去重标记的补偿：如果落库失败，必须把刚写下的 Redis 标记删掉再抛异常。
- * 不删的话消息重投时会被当成"已处理过"，这条通知就永久丢失了。</p>
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class NotificationServiceImpl implements NotificationService {
 
     private final NotificationMapper notificationMapper;
-    /** 只用来存消息去重标记，不参与业务数据 */
     private final StringRedisTemplate redis;
 
-    // ------------------------------------------------------------------
-    // 学生侧读接口
-    // ------------------------------------------------------------------
 
     @Override
     public PageResult<NotificationVO> pageMine(Long userId, int page, int size, String type, Boolean unreadOnly) {
@@ -67,7 +48,6 @@ public class NotificationServiceImpl implements NotificationService {
         if (total == null || total == 0) {
             return PageResult.empty(safePage, safeSize);
         }
-        // 与其他模块保持一致：没引分页插件，LIMIT 由后端算好拼进 SQL
         wrapper.last("LIMIT " + (long) (safePage - 1) * safeSize + ", " + safeSize);
         List<NotificationVO> list = notificationMapper.selectList(wrapper).stream()
                 .map(NotificationVO::from)
@@ -83,7 +63,7 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public boolean markRead(Long notificationId, Long userId) {
-        // 条件更新里带了 user_id，改不到别人的通知；带 is_read = 0，重复点击不会刷新 read_time
+        // 限制接收人和未读状态，避免越权或重复刷新已读时间。
         return notificationMapper.markRead(notificationId, userId, LocalDateTime.now()) > 0;
     }
 
@@ -93,9 +73,6 @@ public class NotificationServiceImpl implements NotificationService {
         return notificationMapper.markAllRead(userId, LocalDateTime.now());
     }
 
-    // ------------------------------------------------------------------
-    // MQ 消费入口
-    // ------------------------------------------------------------------
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -134,34 +111,26 @@ public class NotificationServiceImpl implements NotificationService {
                     notification.getId(), event, message.getUserId(), message.getBookingId());
             return true;
         } catch (RuntimeException e) {
-            // 落库失败要让消息重投，所以异常继续往上抛；但去重标记必须撤销，
-            // 否则重投的那次会被自己刚写的标记挡住，通知永远进不来
+            // 写入失败要先撤回去重标记，否则重试的消息也会被拦截。
             releaseConsumed(dedupKey);
             throw e;
         }
     }
 
-    // ------------------------------------------------------------------
-    // 去重
-    // ------------------------------------------------------------------
 
     /** 没有 messageId 的老消息无法去重，返回 null 表示不做这一步 */
     private String dedupKey(String messageId) {
         return StringUtils.hasText(messageId) ? NotifyConstants.MESSAGE_KEY_PREFIX + messageId : null;
     }
 
-    /**
-     * 占位：SET NX 是原子操作，并发消费同一条消息时只有一个能抢到
-     * @return true 抢到了（第一次见），false 已经被别人处理过
-     */
+    /** 只有首次写入去重标记的消费者继续处理。 */
     private boolean tryMarkConsumed(String key) {
         try {
             Boolean first = redis.opsForValue()
                     .setIfAbsent(key, "1", NotifyConstants.MESSAGE_KEY_TTL);
             return !Boolean.FALSE.equals(first);
         } catch (RuntimeException e) {
-            // Redis 挂了不能连通知一起停摆：退化成"当成第一次见"，宁可极少数情况下重复一条，
-            // 也不要整批通知都进不来
+            // Redis 不可用时继续处理通知，允许出现重复提醒。
             log.warn("通知去重检查失败，按首次消费处理：key={}, 原因={}", key, e.getMessage());
             return true;
         }
@@ -179,15 +148,7 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
-    // ------------------------------------------------------------------
-    // 正文渲染
-    // ------------------------------------------------------------------
 
-    /**
-     * 按事件类型拼正文
-     * <p>句式统一成「时间地点 + 发生了什么 + 接下来该做什么」，
-     * 学生扫一眼就知道要不要行动，而不是读一段系统日志。</p>
-     */
     private String render(NotifyEvent event, BookingNotifyMessage message) {
         String seat = StringUtils.hasText(message.getSeatLabel()) ? message.getSeatLabel() : "座位";
         String time = message.getTimeRange();
@@ -241,14 +202,13 @@ public class NotificationServiceImpl implements NotificationService {
         return String.join("", parts);
     }
 
-    /** 补一句说明，自动带句号；空内容直接跳过，避免正文出现"。。" */
     private void addSentence(List<String> parts, String text) {
         if (StringUtils.hasText(text)) {
             parts.add(text.endsWith("。") ? text : text + "。");
         }
     }
 
-    /** 扣分说明：没扣分也要明确说出来，否则学生会以为扣了分只是没写 */
+    /** 明确告知是否扣分，避免学生误解。 */
     private String deductText(Integer points, Integer creditScore) {
         if (points == null || points <= 0) {
             return "本次未扣除信用分。";

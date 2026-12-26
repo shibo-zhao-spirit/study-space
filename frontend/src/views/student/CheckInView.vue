@@ -342,7 +342,6 @@ async function doCheckOut() {
   padding: 24px;
 }
 
-/* ---------- 倒计时 ---------- */
 .countdown {
   text-align: center;
   padding: 20px 16px 18px;
@@ -403,7 +402,6 @@ async function doCheckOut() {
   background: var(--seat-booked);
 }
 
-/* ---------- 签到码 ---------- */
 .code-area {
   margin-top: 22px;
   text-align: center;
@@ -475,7 +473,6 @@ async function doCheckOut() {
   border-radius: var(--radius-md);
 }
 
-/* ---------- 状态提示 ---------- */
 .state {
   text-align: center;
   padding: 10px 0 4px;
@@ -527,7 +524,6 @@ async function doCheckOut() {
   color: var(--ink-300);
 }
 
-/* ---------- 规则 ---------- */
 .rules ul {
   margin: 0;
   padding-left: 18px;

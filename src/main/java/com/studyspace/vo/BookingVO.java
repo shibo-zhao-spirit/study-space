@@ -10,12 +10,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-/**
- * 返回给前端的预约信息（A-14 ~ A-19）
- * <p>在预约单的基础上补了座位号、自习室名、预约人昵称，前端不用再发三次请求。</p>
- * <p>canCheckIn / canCancel 是后端算好的"现在能不能操作"，前端直接控制按钮置灰，
- * 不用自己再写一遍时间判断（写错了就会出现"按钮能点但接口报错"）。</p>
- */
+/** 服务端按身份、状态和当前时间计算可执行的操作。 */
 @Data
 public class BookingVO {
 
@@ -34,10 +29,9 @@ public class BookingVO {
     private String building;
     private String startTime;
     private String endTime;
-    /** PENDING_CHECKIN / CHECKED_IN / COMPLETED / CANCELLED / NO_SHOW */
     private String status;
     private String statusText;
-    /** 签到码，本人或管理员可见 */
+    /** 管理列表隐藏签到码。 */
     private String checkInCode;
     private String checkInTime;
     private String checkOutTime;
@@ -52,11 +46,11 @@ public class BookingVO {
     private boolean canCheckOut;
     /** 现在能不能取消（本人或管理员、状态待签到、还没到开始时间） */
     private boolean canCancel;
-    /** 现在取消会不会扣分（开始前 30 分钟以内） */
+    /** 学生在开始前 15 分钟内取消会扣分，含 15 分钟，管理员代取消免扣。 */
     private boolean cancelPenalty;
     /** 本次取消实际扣了多少分，0 表示没扣；只在取消接口的返回里有值 */
     private Integer penaltyPoints;
-    /** 是不是迟到签到（实际签到时间晚于预约开始时间） */
+    /** 按完整分钟计算迟到，未满一分钟不计。 */
     private boolean lateCheckIn;
     /** 迟到多少分钟，没迟到就是 0 */
     private int lateMinutes;

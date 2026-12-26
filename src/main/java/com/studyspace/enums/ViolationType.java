@@ -1,18 +1,5 @@
 package com.studyspace.enums;
 
-/**
- * 违约类型（FR-05-05）
- *
- * <p>三个取值分别对应三种产生方式：</p>
- * <ul>
- *   <li>{@link #NO_SHOW}：签到截止后仍未签到，由定时任务判定；</li>
- *   <li>{@link #LATE_CANCEL}：临近开始才取消，由取消接口判定；</li>
- *   <li>{@link #MANUAL}：管理员手动扣分，没有关联预约。</li>
- * </ul>
- *
- * <p>类型名直接落库（varchar），中文文案只在这里维护一份，
- * 前端拿 typeText 直接显示，不用自己维护一份"NO_SHOW → 未签到"的映射表。</p>
- */
 public enum ViolationType {
 
     /** 超时未签到 */

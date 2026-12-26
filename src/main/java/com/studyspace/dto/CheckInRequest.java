@@ -4,9 +4,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
-/**
- * 签到请求（A-18）：需要提交预约时下发的 4 位签到码
- */
 @Data
 public class CheckInRequest {
 

@@ -18,17 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.List;
 
-/**
- * JWT 认证过滤器：每个请求先执行这里
- *
- * <p>校验分两步，缺一不可：</p>
- * <ol>
- *   <li>验签 + 验过期（JWT 自带的能力，不需要查库）</li>
- *   <li>查 Redis 白名单（这一步让令牌"可撤销"：退出登录、被顶下线后立刻失效）</li>
- * </ol>
- *
- * <p>任何一步不通过就什么都不做，后面的 Security 配置发现"没登录"，自然返回 401。</p>
- */
+/** 同时验证令牌和 Redis 白名单，确保已退出的账号无法继续使用旧令牌。 */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -73,11 +63,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    /**
-     * 查 Redis 白名单
-     * <p>Redis 挂掉时按"令牌无效"处理（fail-closed）：
-     * 宁可让用户重新登录，也不能因为缓存不可用就把门敞开。</p>
-     */
+    /** 无法核对白名单时拒绝登录凭证，避免放行已失效的令牌。 */
     private boolean isTokenActive(String token) {
         try {
             return loginSessionStore.isTokenActive(token);

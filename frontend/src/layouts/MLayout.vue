@@ -30,11 +30,7 @@ import { useRoute } from 'vue-router'
 import { Bell, Grid, Tickets, User } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 
-/**
- * 移动端外壳
- * <p>底部标签栏只在四个主页面出现，选座和签到页有自己的底部操作条，
- * 两者叠在一起会把操作按钮挤没。</p>
- */
+/** 选座和签到页自带底部操作栏，隐藏标签栏以免遮挡。 */
 const route = useRoute()
 const store = useUserStore()
 

@@ -11,11 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.UUID;
 
-/**
- * JWT 工具：生成令牌、解析令牌
- * <p>令牌里只放 id、学号、角色，绝不能放密码或敏感信息——
- * JWT 的负载是 Base64 编码，不是加密，谁都能解开看。</p>
- */
+/** 令牌内容可被读取，不应写入密码等敏感信息。 */
 @Component
 public class JwtUtil {
 
@@ -50,11 +46,6 @@ public class JwtUtil {
                 .compact();
     }
 
-    /**
-     * 解析并校验令牌
-     *
-     * @throws io.jsonwebtoken.JwtException 签名不对或已过期
-     */
     public Claims parseToken(String token) {
         return Jwts.parser()
                 .verifyWith(key)

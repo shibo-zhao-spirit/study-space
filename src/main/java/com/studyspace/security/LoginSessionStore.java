@@ -13,23 +13,7 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * 登录状态存储（Redis）
- *
- * <p>JWT 本身是无状态的：签发之后服务端说了不算，只能等它自己过期。
- * 想让"退出登录立刻生效""顶号下线""封号立即失效"做到，就得有一份服务端记录，
- * 这里用 Redis 存三类键：</p>
- *
- * <pre>
- * login:token:{token}   -> userId            令牌白名单（只允许名单内的令牌通过或使用，TTL = 令牌有效期
- * login:user:{userId}   -> Hash(会话快照)     登录状态，TTL 同上
- * login:fail:{学号}      -> 失败次数           计数器，TTL = 统计窗口
- * login:lock:{学号}      -> 解锁时间           锁定标记，TTL = 锁定时长
- * </pre>
- *
- * <p>为什么用 Hash 而不是把对象序列化成 JSON：字段少、查询直观，
- * 而且不用关心序列化器和 Jackson 版本，redis-cli 里也能直接看懂。</p>
- */
+/** 白名单用于提前撤销令牌，账号快照用于定位当前会话。 */
 @Slf4j
 @Component
 public class LoginSessionStore {
@@ -54,7 +38,7 @@ public class LoginSessionStore {
     /** 锁定时长（分钟） */
     @Getter
     private final int lockMinutes;
-    /** 失败次数统计窗口（分钟），超过窗口没再失败就自动清零 */
+    /** 从首次失败开始计算的计数有效期。 */
     private final int failWindowMinutes;
 
     public LoginSessionStore(StringRedisTemplate redis,
@@ -69,16 +53,12 @@ public class LoginSessionStore {
         this.failWindowMinutes = failWindowMinutes;
     }
 
-    // ==================== 登录状态 / 令牌白名单 ====================
 
-    /**
-     * 登录成功后写入会话：令牌进白名单，用户 id 存一份会话快照
-     */
     public void save(String token, User user, Duration ttl) {
         String tokenKey = TOKEN_KEY_PREFIX + token;
         String userKey = USER_KEY_PREFIX + user.getId();
 
-        // 单端登录：先把这个账号的旧令牌踢下线，旧令牌下次请求就查不到白名单了
+        // 单会话模式下先移除旧令牌，避免两个会话同时有效。
         if (singleSession) {
             Object oldToken = redis.opsForHash().get(userKey, FIELD_TOKEN);
             if (oldToken != null && !token.equals(oldToken.toString())) {
@@ -121,10 +101,7 @@ public class LoginSessionStore {
         return session.isEmpty() ? null : session;
     }
 
-    /**
-     * 退出登录：删掉白名单和会话快照
-     * <p>只有当前会话正是这个令牌时才清用户快照，否则会把用户刚建立的新会话删掉</p>
-     */
+    /** 旧令牌退出时不能误删用户刚建立的新会话。 */
     public void destroy(String token) {
         Long userId = userIdOf(token);
         redis.delete(TOKEN_KEY_PREFIX + token);
@@ -138,11 +115,7 @@ public class LoginSessionStore {
         }
     }
 
-    /**
-     * 按用户销毁会话：改密码、封号这类场景用。
-     * <p>单会话模式下账号同时只有一个有效令牌，就存在会话快照里；
-     * 把白名单里的令牌和快照一起删掉，旧令牌下一次请求就会被拦成 401。</p>
-     */
+    /** 单会话模式下，改密或禁用账号需同时清除令牌和会话快照。 */
     public void destroyByUserId(Long userId) {
         String userKey = USER_KEY_PREFIX + userId;
         Object token = redis.opsForHash().get(userKey, FIELD_TOKEN);
@@ -152,7 +125,6 @@ public class LoginSessionStore {
         redis.delete(userKey);
     }
 
-    // ==================== 登录失败次数 / 锁定 ====================
 
     /** 失败次数 +1，返回自增后的次数；第一次失败时给计数器设置过期时间 */
     public int increaseFail(String studentNo) {

@@ -1,10 +1,6 @@
--- =============================================================
 --  校园自习室智能预约与座位调度系统  数据库初始化脚本
 --  数据库：MySQL 8.0    字符集：utf8mb4
---  对应文档：需求说明 第6章「数据库只要 6 张表」
---  说明：脚本可重复执行（会先删表再重建），执行后自带演示数据
---  注意：user 是 MySQL 关键字，代码里访问时请写成 `user`
--- =============================================================
+-- 执行脚本会删除并重建业务表，再写入演示数据。
 
 CREATE DATABASE IF NOT EXISTS `study_space`
     DEFAULT CHARACTER SET utf8mb4
@@ -22,9 +18,6 @@ DROP TABLE IF EXISTS `seat`;
 DROP TABLE IF EXISTS `room`;
 DROP TABLE IF EXISTS `user`;
 
--- -------------------------------------------------------------
--- 1. user 用户表：学生 + 管理员
--- -------------------------------------------------------------
 CREATE TABLE `user` (
     `id`           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     `student_no`   VARCHAR(20)  NOT NULL                COMMENT '学号，登录账号（管理员用 A0001）',
@@ -43,9 +36,6 @@ CREATE TABLE `user` (
     KEY `idx_role` (`role`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='用户表（学生、管理员）';
 
--- -------------------------------------------------------------
--- 2. room 自习室表
--- -------------------------------------------------------------
 CREATE TABLE `room` (
     `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     `name`        VARCHAR(50)  NOT NULL                COMMENT '自习室名称',
@@ -63,9 +53,6 @@ CREATE TABLE `room` (
     KEY `idx_status_deleted` (`status`, `deleted`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='自习室表';
 
--- -------------------------------------------------------------
--- 3. seat 座位表：位置（第几行第几列）给前端画座位图用
--- -------------------------------------------------------------
 CREATE TABLE `seat` (
     `id`          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
     `room_id`     BIGINT      NOT NULL                COMMENT '所属自习室 id',
@@ -82,10 +69,7 @@ CREATE TABLE `seat` (
     KEY `idx_room_status` (`room_id`, `status`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='座位表（status 只用于页面展示，能否预约以 booking 表为准）';
 
--- -------------------------------------------------------------
--- 4. booking 预约表：系统核心表
---    冲突判断：new.start_time < old.end_time AND new.end_time > old.start_time
--- -------------------------------------------------------------
+-- 判断冲突用严格不等式，允许两单首尾相接。
 CREATE TABLE `booking` (
     `id`             BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
     `booking_no`     VARCHAR(32) NOT NULL                COMMENT '预约编号，给学生看的，如 BK20261125001',
@@ -108,9 +92,6 @@ CREATE TABLE `booking` (
     CONSTRAINT `ck_booking_time` CHECK (`start_time` < `end_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='预约表';
 
--- -------------------------------------------------------------
--- 5. violation 违约记录表
--- -------------------------------------------------------------
 CREATE TABLE `violation` (
     `id`           BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
     `user_id`      BIGINT      NOT NULL                COMMENT '违约人 id',
@@ -130,9 +111,6 @@ CREATE TABLE `violation` (
     KEY `idx_type_time` (`type`, `happen_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='违约记录表';
 
--- -------------------------------------------------------------
--- 6. notification 通知表
--- -------------------------------------------------------------
 CREATE TABLE `notification` (
     `id`          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
     `user_id`     BIGINT       NOT NULL                COMMENT '接收人 id',
@@ -147,9 +125,7 @@ CREATE TABLE `notification` (
     KEY `idx_user_read` (`user_id`, `is_read`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='通知表';
 
--- =============================================================
 --  基础数据
--- =============================================================
 
 -- 用户：1 个管理员 + 3 个学生，初始密码统一为 123456（BCrypt 加密）
 INSERT INTO `user` (`id`, `student_no`, `password`, `nickname`, `email`, `phone`, `role`, `credit_score`, `ban_until`) VALUES
@@ -192,7 +168,7 @@ CROSS JOIN (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT
 -- 回写每个自习室的座位总数
 UPDATE `room` r SET r.`seat_count` = (SELECT COUNT(*) FROM `seat` s WHERE s.`room_id` = r.`id` AND s.`deleted` = 0);
 
--- 预约单：覆盖全部 5 种状态，时间相对 CURDATE() 生成，随便哪天执行都能直接用
+-- 使用相对日期生成五种状态的演示预约。
 INSERT INTO `booking` (`id`, `booking_no`, `user_id`, `seat_id`, `start_time`, `end_time`, `status`, `check_in_code`, `check_in_time`, `check_out_time`, `cancel_reason`, `create_time`) VALUES
 -- 已完成：张三昨天 09:00-11:00，正常签到签退
 (1, 'BK20261123001', 2, 1,
@@ -233,7 +209,7 @@ INSERT INTO `booking` (`id`, `booking_no`, `user_id`, `seat_id`, `start_time`, `
     TIMESTAMP(CURDATE() - INTERVAL 3 DAY, '15:00:00'), TIMESTAMP(CURDATE() - INTERVAL 3 DAY, '17:00:00'),
     'NO_SHOW', '9034', NULL, NULL, NULL, TIMESTAMP(CURDATE() - INTERVAL 4 DAY, '21:00:00'));
 
--- 座位显示状态与预约保持一致：2 号座位待签到 → 已预约；12 号座位已签到 → 使用中
+-- 这里写入演示状态，页面按预约记录计算实时占用。
 UPDATE `seat` SET `status` = 'BOOKED' WHERE `id` = 2;
 UPDATE `seat` SET `status` = 'IN_USE' WHERE `id` = 12;
 
@@ -256,9 +232,7 @@ INSERT INTO `notification` (`user_id`, `title`, `content`, `type`, `is_read`, `r
 
 SET FOREIGN_KEY_CHECKS = 1;
 
--- =============================================================
 --  自检：执行完可跑这几句确认
--- =============================================================
 -- SELECT COUNT(*) AS 表数量 FROM information_schema.tables WHERE table_schema = 'study_space';
 -- SELECT COUNT(*) AS 用户数 FROM `user`;
 -- SELECT COUNT(*) AS 座位数 FROM `seat`;

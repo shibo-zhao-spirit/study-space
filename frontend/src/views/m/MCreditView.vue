@@ -247,7 +247,6 @@ function typeStyle(code) {
   color: var(--ink-400);
 }
 
-/* ---------- 记录 ---------- */
 .record-list {
   display: grid;
   gap: 2px;

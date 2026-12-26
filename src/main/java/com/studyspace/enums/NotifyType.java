@@ -1,11 +1,5 @@
 package com.studyspace.enums;
 
-/**
- * 通知分类（对应 notification.type 字段）
- *
- * <p>只做"这条消息归哪一类"的划分，决定前端消息中心用哪种颜色/图标展示，
- * 也决定用户可以按类型筛选。真正决定标题文案的是 NotifyEvent。</p>
- */
 public enum NotifyType {
 
     /** 预约相关：预约成功、即将开始、已取消、已完成 */
@@ -14,7 +8,6 @@ public enum NotifyType {
     VIOLATION("违约提醒"),
     /** 信用分相关：分数变动、禁约与恢复 */
     CREDIT("信用分通知"),
-    /** 系统消息：管理员公告一类 */
     SYSTEM("系统消息");
 
     private final String text;

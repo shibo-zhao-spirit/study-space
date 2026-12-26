@@ -12,11 +12,7 @@
 import { useRouter } from 'vue-router'
 import { ArrowLeft } from '@element-plus/icons-vue'
 
-/**
- * 移动端导航条
- * <p>返回按钮优先回传 to（例如从选座页回列表，不希望退回上一步的表单中间态），
- * 没给 to 就走浏览器历史。</p>
- */
+/** 指定返回地址时直接跳转，避免回到上一步未完成的表单。 */
 const props = defineProps({
   title: { type: String, default: '' },
   back: { type: Boolean, default: true },

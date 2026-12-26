@@ -112,13 +112,12 @@ public class RoomServiceImpl implements RoomService {
     public void deleteRoom(Long roomId) {
         Room room = lockRoomAndSeats(roomId);
 
-        // 有人正订着或正在用这间自习室，删了会留下指向不存在房间的预约单
+        // 有效预约仍需使用本室，删除会使学生无法签到。
         if (bookingMapper.countActiveByRoom(roomId) > 0) {
             throw new BusinessException(ResultCode.ROOM_HAS_ACTIVE_BOOKING);
         }
 
         roomMapper.deleteById(roomId);
-        // 座位跟着一起逻辑删除，页面上查这间房的座位就查不到了
         seatMapper.delete(new LambdaQueryWrapper<Seat>().eq(Seat::getRoomId, roomId));
 
         log.info("删除自习室（逻辑删除）：id={}, name={}", roomId, room.getName());
@@ -158,7 +157,7 @@ public class RoomServiceImpl implements RoomService {
 
         long existing = seatMapper.selectCount(new LambdaQueryWrapper<Seat>().eq(Seat::getRoomId, roomId));
         if (existing > 0) {
-            // 已经有人订过座位，不能推倒重来，否则预约单会指向已被删除的座位
+            // 保留有历史预约的座位，避免预约丢失关联信息。
             if (bookingMapper.countAllByRoom(roomId) > 0) {
                 throw new BusinessException(ResultCode.ROOM_SEAT_LOCKED);
             }
@@ -182,7 +181,7 @@ public class RoomServiceImpl implements RoomService {
         }
         seats.forEach(seatMapper::insert);
 
-        // 座位总数回写自习室，列表页直接显示，不用每次 count
+        // 列表直接读取座位总数，避免逐室统计。
         room.setSeatCount(seats.size());
         roomMapper.updateById(room);
 
@@ -223,7 +222,6 @@ public class RoomServiceImpl implements RoomService {
         bookingRules.checkBookingTime(room, start, end, LocalDateTime.now());
         bookingRules.checkDailyLimit(userId, date);
 
-        // 停用的座位不参与查询（坏了/维修中）
         List<Seat> seats = seatMapper.selectList(new LambdaQueryWrapper<Seat>()
                 .eq(Seat::getRoomId, roomId)
                 .ne(Seat::getStatus, RoomConstants.SEAT_STATUS_DISABLED)
@@ -269,9 +267,6 @@ public class RoomServiceImpl implements RoomService {
         }).sorted((a, b) -> Double.compare(b.getScore(), a.getScore())).limit(limit).toList();
     }
 
-    // ------------------------------------------------------------------
-    // 私有方法
-    // ------------------------------------------------------------------
 
     private Room lockRoomAndSeats(Long roomId) {
         Room room = roomMapper.selectByIdForUpdate(roomId);
@@ -319,7 +314,7 @@ public class RoomServiceImpl implements RoomService {
         }
     }
 
-    /** 同一楼栋下不允许同名，否则学生找"图书馆三楼自习室"会看到两个一模一样的 */
+    /** 同楼栋下的房间重名会让学生难以区分。 */
     private void checkNameUnique(String name, String building, Long excludeId) {
         Long count = roomMapper.selectCount(new LambdaQueryWrapper<Room>()
                 .eq(Room::getName, name)
@@ -330,7 +325,7 @@ public class RoomServiceImpl implements RoomService {
         }
     }
 
-    /** 座位类型规则与 init.sql 一致：第一列靠窗，最后一列带插座，其余普通 */
+    /** 批量生成时首列靠窗，多列时末列带插座。 */
     private String seatType(int col, int cols) {
         if (col == 1) {
             return RoomConstants.SEAT_TYPE_WINDOW;
@@ -338,7 +333,7 @@ public class RoomServiceImpl implements RoomService {
         return col == cols ? RoomConstants.SEAT_TYPE_POWER : RoomConstants.SEAT_TYPE_NORMAL;
     }
 
-    /** 把预约记录转成"座位 id → 占用状态"，同一座位多条时使用中优先 */
+    /** 同座有多条记录时优先显示使用中。 */
     private Map<Long, String> occupancyMap(List<SeatOccupancy> records) {
         Map<Long, String> map = new HashMap<>();
         for (SeatOccupancy item : records) {

@@ -3,13 +3,7 @@ package com.studyspace.dto;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
-/**
- * 撤销违约请求（FR-05-05 的"申诉撤销"）
- *
- * <p>撤销是管理员复核后的动作：确认学生有正当理由（系统故障、临时就医等）后，
- * 把这条违约标记为已撤销并返还信用分。撤销说明会追加到原违约原因的后面，
- * 形成"学生看到的原因 + 管理员为什么撤销"的完整链条。</p>
- */
+/** 撤销说明保留在原违约记录中，便于追溯。 */
 @Data
 public class RevokeViolationRequest {
 

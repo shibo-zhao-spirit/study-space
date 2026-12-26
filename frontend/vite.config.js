@@ -2,11 +2,7 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
-/**
- * 开发时 5173 端口，/api 反向代理到后端 8080。
- * 代理之后浏览器看到的是同源请求，本地开发不会再有跨域问题；
- * 后端自己也开了 CORS，直接用完整地址访问同样可行。
- */
+/** 开发时代理接口请求，避免浏览器跨域。 */
 export default defineConfig({
   plugins: [vue()],
   resolve: {

@@ -1,13 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 
-/**
- * 统一请求封装
- * <p>约定：后端永远返回 {code, message, data}，code=0 才是成功。
- * 所以响应拦截器只把 data 那一层交回给页面，页面里不用每次都写 if (res.code === 0)。</p>
- * <p>认证失败分两种：HTTP 401（Security 过滤器直接拦掉）和业务 code=401，
- * 两者都要清掉本地令牌并回登录页，否则页面会一直显示"加载失败"却不知道原因。</p>
- */
+/** 业务错误通过响应码返回，登录失效还可能收到 HTTP 401。两种失效情况都要清掉本地身份。 */
 
 const TOKEN_KEY = 'study-space-token'
 

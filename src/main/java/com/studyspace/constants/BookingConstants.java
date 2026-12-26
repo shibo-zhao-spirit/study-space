@@ -1,9 +1,5 @@
 package com.studyspace.constants;
 
-/**
- * 预约与签到相关常量
- * <p>违约类型不再用字符串常量：它是有固定取值集合、还要带中文文案的，放在 ViolationType 枚举里。</p>
- */
 public final class BookingConstants {
 
     private BookingConstants() {

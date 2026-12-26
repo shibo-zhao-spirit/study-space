@@ -416,7 +416,7 @@ async function saveSeats() {
     seatsVisible.value = false
     await load()
   } catch (e) {
-    // 已有预约时会被拒绝
+    // 有预约历史的自习室不能重建座位。
   } finally {
     savingSeats.value = false
   }

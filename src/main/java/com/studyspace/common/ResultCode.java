@@ -1,9 +1,6 @@
 package com.studyspace.common;
 
-/**
- * 业务状态码
- * <p>约定：0 表示成功，其余非 0 数字表示具体失败原因，前端按 code 判断即可</p>
- */
+/** 业务码为 0 表示成功，其他值用于区分失败原因。 */
 public enum ResultCode {
 
     SUCCESS(0, "success"),

@@ -140,10 +140,7 @@ public class BookingCreationService {
         }
     }
 
-    /**
-     * 座位冲突时给一句"换哪个座位"的提示（需求第 3 章第 4 步）
-     * <p>最多列 3 个同房间、同时段空闲的座位号；一个都没有就提醒换时间。</p>
-     */
+    /** 座位冲突时最多列出三个同室同时段的空位，方便重新选择。 */
     private String freeSeatHint(Room room, LocalDateTime start, LocalDateTime end) {
         List<Seat> seats = seatMapper.selectList(new LambdaQueryWrapper<Seat>()
                 .eq(Seat::getRoomId, room.getId())

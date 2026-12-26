@@ -6,9 +6,6 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
-/**
- * 注册请求（F-01：学号做账号）
- */
 @Data
 public class RegisterRequest {
 

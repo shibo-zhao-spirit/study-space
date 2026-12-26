@@ -19,16 +19,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * 违约与信用分接口（FR-05-05 ~ FR-05-07，A-05）
- *
- * <p>路径按"看谁的"划分，学生和管理员不会串：</p>
- * <ul>
- *   <li>{@code /api/violations/me/**}：学生查自己的，用户身份从令牌取；</li>
- *   <li>{@code GET /api/violations}、{@code POST /api/violations/**}：管理员专用，
- *       权限拦在 SecurityConfig 的路径规则里，不在方法里再写一遍角色判断。</li>
- * </ul>
- */
 @RestController
 @RequestMapping("/api/violations")
 @RequiredArgsConstructor
@@ -36,7 +26,6 @@ public class ViolationController {
 
     private final ViolationService violationService;
 
-    /** A-05 我的信用分：分数、能否预约、最近 90 天违约明细，一个接口给全 */
     @GetMapping("/me/credit")
     public Result<CreditVO> myCredit() {
         return Result.success(violationService.myCredit(SecurityUtils.currentUserId()));

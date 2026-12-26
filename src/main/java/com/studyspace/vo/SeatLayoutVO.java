@@ -4,11 +4,7 @@ import lombok.Data;
 
 import java.util.List;
 
-/**
- * 座位布局（A-11）
- * <p>前端拿 rowCount / colCount 建网格，再按每个座位的 rowNo、colNo 往里放，
- * 空位置自然留白，不需要后端拼二维数组</p>
- */
+/** 前端按最大行列号绘制布局，缺少座位的位置留空。 */
 @Data
 public class SeatLayoutVO {
 

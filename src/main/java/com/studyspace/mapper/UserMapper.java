@@ -9,15 +9,7 @@ import org.apache.ibatis.annotations.Update;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/**
- * 用户 Mapper
- * <p>继承 BaseMapper 就有单表增删改查，不需要写 XML</p>
- *
- * <p>信用分的三条 UPDATE 用"数据库里直接加减"而不是"先查出来改好再存回去"：
- * 后者在管理员手动扣分和学生同时被定时任务判违约时，后写的一方会把先写的覆盖掉。
- * 放在这里而不是违约模块自己的 Mapper，是因为它们改的是 user 表，
- * 按"一个 Mapper 管一张表"的分法不该跨表写 SQL。</p>
- */
+/** 信用分在数据库中直接加减，避免并发写回旧分数。 */
 public interface UserMapper extends BaseMapper<User> {
 
     @Select("SELECT * FROM `user` WHERE id = #{id} FOR UPDATE")
@@ -37,10 +29,7 @@ public interface UserMapper extends BaseMapper<User> {
     int recoverExpiredCredit(@Param("userId") Long userId, @Param("limit") int limit,
                              @Param("now") LocalDateTime now);
 
-    /**
-     * 扣信用分
-     * <p>GREATEST(0, ...) 保证最低扣到 0 分，不会出现负分</p>
-     */
+    /** 扣分后最低为零。 */
     @Update("""
             UPDATE `user`
                SET credit_score = GREATEST(0, credit_score - #{points}),
@@ -49,10 +38,7 @@ public interface UserMapper extends BaseMapper<User> {
             """)
     int decreaseCredit(@Param("userId") Long userId, @Param("points") int points);
 
-    /**
-     * 返还信用分（撤销违约时用）
-     * <p>LEAST(maxScore, ...) 保证不会超过满分，比如撤销一次 10 分的违约不能让 95 分变成 105 分</p>
-     */
+    /** 撤销违约时返还的分数不能超过满分。 */
     @Update("""
             UPDATE `user`
                SET credit_score = LEAST(#{maxScore}, credit_score + #{points}),

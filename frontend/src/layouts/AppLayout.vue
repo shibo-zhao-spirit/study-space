@@ -200,7 +200,6 @@ function onCommand(command) {
   min-height: 100vh;
 }
 
-/* ---------------- 侧边栏 ---------------- */
 .side {
   width: var(--sidebar-w);
   flex: 0 0 var(--sidebar-w);
@@ -364,7 +363,6 @@ function onCommand(command) {
   color: var(--ink-400);
 }
 
-/* ---------------- 主区域 ---------------- */
 .main {
   flex: 1;
   min-width: 0;
@@ -453,7 +451,6 @@ function onCommand(command) {
   min-width: 0;
 }
 
-/* ---------------- 窄屏：侧栏变成顶部横向导航 ---------------- */
 @media (max-width: 900px) {
   .shell {
     flex-direction: column;

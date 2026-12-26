@@ -426,7 +426,6 @@ function roomStyle(code) {
   font-size: 12.5px;
 }
 
-/* ---------- 日期 ---------- */
 .date-row {
   margin-bottom: 10px;
 }
@@ -441,7 +440,6 @@ function roomStyle(code) {
   opacity: 0.72;
 }
 
-/* ---------- 时段 ---------- */
 .slot-bar {
   display: flex;
   align-items: center;
@@ -486,7 +484,6 @@ function roomStyle(code) {
   color: var(--seat-inuse);
 }
 
-/* ---------- 座位 ---------- */
 .seat-card {
   margin-top: 12px;
 }
@@ -557,7 +554,6 @@ function roomStyle(code) {
   text-align: center;
 }
 
-/* ---------- 底部操作条 ---------- */
 .bar-inner {
   display: flex;
   align-items: center;
@@ -602,7 +598,6 @@ function roomStyle(code) {
   min-width: 108px;
 }
 
-/* ---------- 抽屉内容 ---------- */
 .pick-block + .pick-block {
   margin-top: 16px;
 }
@@ -696,7 +691,6 @@ function roomStyle(code) {
   flex: 1;
 }
 
-/* ---------- 成功 ---------- */
 .success {
   text-align: center;
   padding-top: 4px;

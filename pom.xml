@@ -57,11 +57,7 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
-        <!--RabbitMQ：预约通知异步投递。
-            Spring Boot 3.x 的 spring-boot-starter-amqp 就是 AMQP 0-9-1 那条线（spring-rabbit 3.x），
-            连接工厂、RabbitTemplate、RabbitAdmin、监听容器工厂都由 RabbitAutoConfiguration 自动装配，
-            本项目只声明交换机/队列/绑定和一个 JSON 消息转换器（见 mq/RabbitMqConfig）。
-            运行期策略（prefetch、重试次数、requeue）集中在 application.yaml 的 spring.rabbitmq.listener.simple-->
+        <!-- 预约通知通过 RabbitMQ 异步投递。 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-amqp</artifactId>

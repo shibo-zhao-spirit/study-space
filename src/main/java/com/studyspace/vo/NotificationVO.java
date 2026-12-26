@@ -7,12 +7,6 @@ import lombok.Data;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-/**
- * 返回给前端的通知（消息中心列表）
- *
- * <p>字段名用 {@code read} 而不是 {@code isRead}：前端拿到的 JSON 是 {@code "read": false}，
- * Vue 里直接 {@code item.read} 判断样式，不用再记一次"接口里到底叫 isRead 还是 read"。</p>
- */
 @Data
 public class NotificationVO {
 

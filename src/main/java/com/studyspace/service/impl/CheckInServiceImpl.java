@@ -38,11 +38,8 @@ public class CheckInServiceImpl implements CheckInService {
     private final SeatMapper seatMapper;
     private final RoomMapper roomMapper;
     private final UserMapper userMapper;
-    /** 签到成功后要返回完整的预约信息，直接复用预约模块的详情组装，不重复写一遍 */
     private final BookingService bookingService;
-    /** 超时未签到的扣分与违约记录由违约模块负责 */
     private final ViolationService violationService;
-    /** 违约、到点完成的站内通知走 MQ 投递 */
     private final NotifyProducer notifyProducer;
 
     /** 签到窗口：开始前多少分钟开放签到 */
@@ -52,9 +49,6 @@ public class CheckInServiceImpl implements CheckInService {
     @Value("${booking.check-in-late-minutes:15}")
     private int checkInLateMinutes;
 
-    // ------------------------------------------------------------------
-    // 签到（A-18）
-    // ------------------------------------------------------------------
 
     @Override
     public BookingVO checkIn(Long bookingId, Long userId, String code) {
@@ -66,14 +60,11 @@ public class CheckInServiceImpl implements CheckInService {
         return checkInTransaction.checkIn(bookingId, seatId, userId, code);
     }
 
-    // ------------------------------------------------------------------
-    // 签到凭证（A-25）
-    // ------------------------------------------------------------------
 
     @Override
     public CheckInCodeVO checkInCode(Long bookingId, Long viewerId, boolean admin) {
         Booking booking = requireBooking(bookingId);
-        // 本人看自己的码；管理员能看是为了在服务台帮学生核对，但不给他签到的权限
+        // 管理员可以查码核对，但不能代签到。
         if (!admin && !booking.getUserId().equals(viewerId)) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
@@ -84,9 +75,6 @@ public class CheckInServiceImpl implements CheckInService {
         return CheckInCodeVO.of(booking, seat, room, windowStart, windowEnd, LocalDateTime.now());
     }
 
-    // ------------------------------------------------------------------
-    // 签退（A-19）
-    // ------------------------------------------------------------------
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -96,7 +84,6 @@ public class CheckInServiceImpl implements CheckInService {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
 
-        // 先把"不该签退"的几种情况分开说清楚，比统一报"状态不允许"好排查
         String status = booking.getStatus();
         if (BookingStatus.PENDING_CHECKIN.name().equals(status)) {
             throw new BusinessException(ResultCode.BOOKING_STATUS_NOT_ALLOWED, "还没有签到，不能签退");
@@ -115,8 +102,7 @@ public class CheckInServiceImpl implements CheckInService {
                     "当前预约状态为「" + BookingStatus.textOf(status) + "」，不能签退");
         }
 
-        // 签退时间取"现在"和"预约结束时间"里更早的那个：
-        // 已经过了结束时间才点签退的，记成结束时间，避免统计出"用了 3 小时"的假数据
+        // 按结束时间封顶，避免签退过晚虚增时长。
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime outTime = now.isAfter(booking.getEndTime()) ? booking.getEndTime() : now;
 
@@ -127,13 +113,10 @@ public class CheckInServiceImpl implements CheckInService {
         return bookingService.detail(bookingId, userId, false);
     }
 
-    // ------------------------------------------------------------------
-    // 超时释放 / 到点自动结束（F-14）
-    // ------------------------------------------------------------------
 
     @Override
     public List<Long> findTimeoutBookingIds() {
-        // 签到截止 = 开始 + 15 分钟，等价于 start_time < now - 15 分钟
+        // 只有超过截止时刻仍未签到才算违约。
         return checkInMapper.selectTimeoutIds(LocalDateTime.now().minusMinutes(checkInLateMinutes));
     }
 
@@ -149,13 +132,10 @@ public class CheckInServiceImpl implements CheckInService {
         if (checkInMapper.markNoShow(bookingId) == 0) {
             return;
         }
-        // 预约单已经确定变成违约，扣分和违约记录交给违约模块；
-        // 它内部按 bookingId 做幂等，定时任务重复跑到同一条也不会扣两次
         int points = violationService.recordBookingViolation(booking.getUserId(), bookingId, ViolationType.NO_SHOW);
         log.info("超时未签到判违约：bookingId={}, userId={}, 扣分={}", bookingId, booking.getUserId(), points);
 
-        // points 为 0 说明违约模块判定"这条已经记过"，那就没必要再发一次通知，
-        // 否则定时任务多跑一轮，学生就会收到两条一模一样的违约提醒
+        // 重复处理时扣分值为零，不再发送违约通知。
         if (points > 0) {
             Seat seat = seatMapper.selectById(booking.getSeatId());
             Room room = seat == null ? null : roomMapper.selectById(seat.getRoomId());
@@ -178,9 +158,6 @@ public class CheckInServiceImpl implements CheckInService {
         checkInTransaction.completeExpired(checkInMapper.selectById(bookingId), LocalDateTime.now());
     }
 
-    // ------------------------------------------------------------------
-    // 私有方法
-    // ------------------------------------------------------------------
 
     private Booking requireBooking(Long bookingId) {
         Booking booking = checkInMapper.selectById(bookingId);

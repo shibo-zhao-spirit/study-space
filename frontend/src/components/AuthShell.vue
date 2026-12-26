@@ -75,7 +75,6 @@ const decoSeats = [
   background: #fff;
 }
 
-/* ---------------- 左侧品牌区 ---------------- */
 .auth-side {
   position: relative;
   background: #10395f;
@@ -221,7 +220,6 @@ const decoSeats = [
   border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-/* ---------------- 右侧表单区 ---------------- */
 .auth-main {
   display: flex;
   flex-direction: column;

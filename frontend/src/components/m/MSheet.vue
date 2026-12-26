@@ -17,11 +17,6 @@
 </template>
 
 <script setup>
-/**
- * 底部抽屉
- * <p>手机上比居中弹窗更好按：拇指在下方，按钮贴底不用够。
- * 遮罩点击和「关闭」都走 v-model，避免各页面自己维护两套可见状态。</p>
- */
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   title: { type: String, default: '' },

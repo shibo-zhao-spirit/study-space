@@ -4,13 +4,7 @@ import lombok.Data;
 
 import java.util.List;
 
-/**
- * 信用分与预约权限（FR-05-06 / FR-05-07，A-05）
- *
- * <p>需求 5.5 要求这个接口返回三样东西：当前信用分、最近 90 天违约明细、预约权限状态。
- * 把三者放在一个返回里，学生打开"我的信用分"页面只发一次请求，
- * 不用先查分数、再查明细、再自己推断"我还能不能预约"。</p>
- */
+/** 信用分、近期违约和预约权限一并返回，页面无需推断禁约状态。 */
 @Data
 public class CreditVO {
 
@@ -20,7 +14,7 @@ public class CreditVO {
     /** 禁约限制线，低于它不能预约（来自 booking.credit-limit） */
     private Integer limitScore;
 
-    /** 现在能不能预约：既看分数，也看禁约期有没有过 */
+    /** 同时检查账号状态、信用分和禁约期限。 */
     private Boolean canBook;
 
     /** 禁止预约截止时间，null 表示没被限制 */

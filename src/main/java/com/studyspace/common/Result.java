@@ -2,9 +2,6 @@ package com.studyspace.common;
 
 import lombok.Data;
 
-/**
- * 统一返回格式：{"code":0,"message":"success","data":{...}}
- */
 @Data
 public class Result<T> {
 

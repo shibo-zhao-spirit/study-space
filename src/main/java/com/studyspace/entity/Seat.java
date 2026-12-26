@@ -10,11 +10,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-/**
- * 座位表实体（F-06 / F-07）
- * <p>row_no / col_no 给前端画座位图用；status 只用于页面展示，
- * 真正判断"能不能订"要去 booking 表查时间重叠，这一点在需求说明 3.3 里写得很清楚。</p>
- */
+/** 行列号用于还原座位布局。 */
 @Data
 @TableName("seat")
 public class Seat {
@@ -37,7 +33,7 @@ public class Seat {
     /** 座位类型：NORMAL 普通 / WINDOW 靠窗 / POWER 带插座 */
     private String seatType;
 
-    /** 显示状态：FREE / BOOKED / IN_USE / DISABLED */
+    /** 停用看座位状态，实际占用看预约记录。 */
     private String status;
 
     @TableLogic

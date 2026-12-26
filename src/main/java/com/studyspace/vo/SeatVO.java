@@ -3,10 +3,7 @@ package com.studyspace.vo;
 import com.studyspace.entity.Seat;
 import lombok.Data;
 
-/**
- * 返回给前端的座位信息（A-11 / A-13）
- * <p>status 是"当前这一刻"的显示状态，由预约表算出来，不完全等于 seat 表里存的字段</p>
- */
+/** 座位停用状态优先，其余状态按预约占用计算。 */
 @Data
 public class SeatVO {
 

@@ -1,10 +1,6 @@
 import dayjs from 'dayjs'
 
-/**
- * 时间与文案格式化
- * <p>后端所有时间都是 "yyyy-MM-dd HH:mm:ss" 字符串，前端只在展示时格式化，
- * 不做时区换算（本地演示环境与服务器同一时区）。</p>
- */
+/** 页面与服务端按同一时区显示时间。 */
 
 /** 2026-11-28 14:00:00 → 11-28 14:00 */
 export function shortDateTime(value) {
@@ -18,7 +14,7 @@ export function clockTime(value) {
   return dayjs(value).format('HH:mm')
 }
 
-/** 2026-11-28 14:00:00 → 2026-11-28 周六 */
+/** 只保留年月日。 */
 export function fullDate(value) {
   if (!value) return '—'
   return dayjs(value).format('YYYY-MM-DD')
@@ -89,7 +85,7 @@ export function nextDays(n) {
   return Array.from({ length: n }, (_, i) => dayjs().add(i, 'day').format('YYYY-MM-DD'))
 }
 
-/** 把 "HH:mm" 或 "HH:mm:ss" 统一成 "HH:mm:ss"，后端两个都认，这里统一一下好看 */
+/** 补齐秒数，统一提交格式。 */
 export function toApiTime(value) {
   if (!value) return ''
   return value.length === 5 ? `${value}:00` : value

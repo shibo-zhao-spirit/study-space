@@ -169,11 +169,7 @@ async function load() {
   }
 }
 
-/**
- * 每间房的实时入座情况
- * <p>列表接口只给座位总数，不给占用分布；这里并发查各房间的座位，
- * 汇总成四种状态。房间多的时候应该让后端出一个聚合接口，当前规模够用。</p>
- */
+/** 列表只有座位总数，每间房的实时占用需要从座位布局汇总。 */
 async function loadStats() {
   await Promise.all(
     rooms.value.map(async (room) => {
@@ -331,7 +327,6 @@ function shortTime(value) {
   margin-top: 10px;
 }
 
-/* ---------- 信用分提示 ---------- */
 .alert-card {
   display: flex;
   align-items: center;
@@ -345,7 +340,6 @@ function shortTime(value) {
   font-size: 12.5px;
 }
 
-/* ---------- 接下来的安排 ---------- */
 .now-card {
   margin-top: 12px;
   padding: 13px 14px 6px;
@@ -417,7 +411,6 @@ function shortTime(value) {
   color: var(--ink-500);
 }
 
-/* ---------- 房间卡片 ---------- */
 .list {
   margin-top: 12px;
 }

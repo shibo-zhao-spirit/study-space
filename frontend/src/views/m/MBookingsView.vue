@@ -285,7 +285,6 @@ function statusStyle(code) {
   margin-top: 14px;
 }
 
-/* ---------- 取消抽屉 ---------- */
 .cancel-body {
   text-align: center;
 }

@@ -34,12 +34,8 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 用户业务实现
- */
 @Slf4j
 @Service
-// 自动注入依赖，无需 @Autowired或者构造器注入 以及所有未初始化且标注了@NonNull的字段
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
@@ -53,14 +49,12 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public UserVO register(RegisterRequest request) {
-        // 1. 学号是否已注册
         Long sameNo = userMapper.selectCount(new LambdaQueryWrapper<User>()
                 .eq(User::getStudentNo, request.getStudentNo()));
         if (sameNo != null && sameNo > 0) {
             throw new BusinessException(ResultCode.STUDENT_NO_EXISTS);
         }
 
-        // 2. 邮箱是否被占用（邮箱可以不填）
         if (StringUtils.hasText(request.getEmail())) {
             Long sameEmail = userMapper.selectCount(new LambdaQueryWrapper<User>()
                     .eq(User::getEmail, request.getEmail()));
@@ -69,7 +63,6 @@ public class UserServiceImpl implements UserService {
             }
         }
 
-        // 3. 密码加密后再入库，数据库里永远看不到明文
         User user = new User();
         user.setStudentNo(request.getStudentNo().trim());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
@@ -90,8 +83,7 @@ public class UserServiceImpl implements UserService {
     public LoginVO login(LoginRequest request) {
         String studentNo = request.getStudentNo().trim();
 
-        // 0. 先看账号是否在锁定期：锁定期内连密码都不校验，直接拒绝
-        //    否则攻击者可以一边爆破解锁一边继续试密码
+        // 锁定期间跳过验密，阻止继续尝试。
         if (loginSessionStore.isLocked(studentNo)) {
             long remainMinutes = Math.max(1, loginSessionStore.lockRemainSeconds(studentNo) / 60);
             throw new BusinessException(ResultCode.LOGIN_LOCKED,
@@ -101,12 +93,12 @@ public class UserServiceImpl implements UserService {
         User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .eq(User::getStudentNo, studentNo));
 
-        // 账号不存在和密码错误返回同一句提示，避免别人拿它来试探哪个学号已注册
+        // 统一登录失败提示，避免暴露学号是否已注册。
         if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPassword())) {
             int failTimes = loginSessionStore.increaseFail(studentNo);
             int maxTimes = loginSessionStore.getMaxFailTimes();
             if (failTimes >= maxTimes) {
-                // 达到阈值：上锁，并把计数器清零，避免解锁后又立即被累计的旧次数触发
+                // 锁定后清零，避免解锁后因旧计数再次锁定。
                 loginSessionStore.lock(studentNo);
                 loginSessionStore.clearFail(studentNo);
                 throw new BusinessException(ResultCode.LOGIN_LOCKED,
@@ -124,7 +116,6 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(ResultCode.ACCOUNT_DISABLED);
         }
 
-        // 登录成功：清零失败计数，签发令牌，并写入 Redis（白名单 + 会话快照）
         loginSessionStore.clearFail(studentNo);
         String token = jwtUtil.generateToken(current.getId(), current.getStudentNo(), current.getRole());
         loginSessionStore.save(token, current, Duration.ofSeconds(jwtUtil.getExpiresInSeconds()));
@@ -182,7 +173,7 @@ public class UserServiceImpl implements UserService {
     public void changePassword(Long userId, ChangePasswordRequest request) {
         User user = requireUser(userId);
 
-        // 先验原密码：令牌被盗时，攻击者不知道原密码，就改不了密码把号彻底夺走
+        // 先校验原密码，避免仅凭令牌就能改密。
         if (!passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
             throw new BusinessException(ResultCode.ACCOUNT_NOT_FOUND, "原密码不正确");
         }
@@ -194,7 +185,7 @@ public class UserServiceImpl implements UserService {
                 .eq(User::getId, userId)
                 .set(User::getPassword, passwordEncoder.encode(request.getNewPassword())));
 
-        // 改密后销毁会话：旧令牌立即失效，必须用新密码重新登录（README「改密码后令牌立即失效」）
+        // 改密后移除会话，旧令牌立即失效。
         loginSessionStore.destroyByUserId(userId);
         log.info("用户修改密码成功，旧会话已销毁：userId={}", userId);
     }

@@ -386,7 +386,6 @@ function goBookings() {
   color: var(--brand-600);
 }
 
-/* ---------- 自习室头部 ---------- */
 .room-head {
   display: flex;
   align-items: center;
@@ -462,7 +461,6 @@ function goBookings() {
   border-radius: var(--radius-md);
 }
 
-/* ---------- 两栏 ---------- */
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
@@ -485,7 +483,6 @@ function goBookings() {
   top: calc(var(--topbar-h) + 16px);
 }
 
-/* ---------- 时段 ---------- */
 .slot-tip {
   font-size: 12px;
 }
@@ -577,7 +574,6 @@ function goBookings() {
   padding-bottom: 22px;
 }
 
-/* ---------- 右侧确认卡 ---------- */
 .confirm-seat {
   display: flex;
   align-items: center;
@@ -659,7 +655,6 @@ function goBookings() {
   color: var(--ink-400);
 }
 
-/* ---------- 规则卡 ---------- */
 .rule-head {
   display: flex;
   align-items: center;
@@ -694,7 +689,6 @@ function goBookings() {
   color: var(--ink-700);
 }
 
-/* ---------- 成功弹窗 ---------- */
 .success {
   text-align: center;
   padding: 6px 4px 4px;

@@ -4,9 +4,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
-/**
- * 修改密码请求：必须带原密码，防止令牌被盗后被人直接改掉密码
- */
 @Data
 public class ChangePasswordRequest {
 

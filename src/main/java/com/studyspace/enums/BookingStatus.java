@@ -5,14 +5,7 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 预约单状态（需求说明 3.2）
- * <p>五个状态只能按下面的方向走：
- * PENDING_CHECKIN → CHECKED_IN / CANCELLED / NO_SHOW，CHECKED_IN → COMPLETED，
- * 后三个是终态，不再变化。</p>
- * <p>把"谁能变成谁"集中写在枚举里，业务代码只有一处能做状态判断，
- * 避免东一处西一处改状态，最后出现"已完成又变成违约"的脏数据。</p>
- */
+/** 待签到可转为使用中、已取消或违约，使用中只可转为已完成。 */
 public enum BookingStatus {
 
     /** 待签到：刚预约成功 */

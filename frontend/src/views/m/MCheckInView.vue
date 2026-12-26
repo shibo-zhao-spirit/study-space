@@ -364,7 +364,6 @@ function statusStyle(code) {
   color: var(--ink-300);
 }
 
-/* ---------- 倒计时 ---------- */
 .countdown {
   text-align: center;
   padding: 4px 0 2px;
@@ -400,7 +399,6 @@ function statusStyle(code) {
   background: var(--line-soft);
 }
 
-/* ---------- 签到码 ---------- */
 .code-label,
 .input-label {
   font-size: 12.5px;
@@ -478,7 +476,6 @@ function statusStyle(code) {
   outline: none;
 }
 
-/* ---------- 状态块 ---------- */
 .state-block {
   padding: 6px 0;
   text-align: center;

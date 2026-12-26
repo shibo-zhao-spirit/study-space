@@ -16,15 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * 签到签退接口（F-12 ~ F-14，A-18 / A-19 / A-25）
- *
- * <p>为什么路径还是 /api/bookings/...：需求文档第 7 章和前端都按这套地址写好了，
- * 模块拆分只动代码结构、不动接口契约，前端一行都不用改。</p>
- *
- * <p>与预约模块的职责边界：预约模块负责"下单、改时间、取消"，
- * 这里负责"人来了没有、走了没有"，各自有独立的 Service 和 Mapper。</p>
- */
+/** 管理员可以核对签到凭证，只有预约本人能签到和签退。 */
 @RestController
 @RequestMapping("/api/bookings")
 @RequiredArgsConstructor
@@ -32,7 +24,6 @@ public class CheckInController {
 
     private final CheckInService checkInService;
 
-    /** A-18 签到：校验归属、状态、座位可用、签到窗口和 4 位签到码 */
     @PostMapping("/{id}/check-in")
     public Result<BookingVO> checkIn(@PathVariable Long id, @Valid @RequestBody CheckInRequest request) {
         BookingVO vo = checkInService.checkIn(id, SecurityUtils.currentUserId(), request.getCode());
@@ -42,14 +33,12 @@ public class CheckInController {
         return Result.success(message, vo);
     }
 
-    /** A-25 签到凭证：签到码 + 签到窗口 + 倒计时，签到页只调这一个接口 */
     @GetMapping("/{id}/check-in-code")
     public Result<CheckInCodeVO> checkInCode(@PathVariable Long id) {
         LoginUser user = SecurityUtils.currentUser();
         return Result.success(checkInService.checkInCode(id, user.getId(), SecurityUtils.isAdmin(user)));
     }
 
-    /** A-19 签退：使用中 → 已完成，提前签退座位立即释放 */
     @PostMapping("/{id}/check-out")
     public Result<BookingVO> checkOut(@PathVariable Long id) {
         BookingVO vo = checkInService.checkOut(id, SecurityUtils.currentUserId());

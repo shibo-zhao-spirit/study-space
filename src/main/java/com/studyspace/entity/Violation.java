@@ -9,22 +9,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-/**
- * 违约记录实体（FR-05-05 / FR-05-06）
- *
- * <p>这张表同时承担两件事：</p>
- * <ol>
- *   <li><b>违约事实</b>：谁、哪次预约、什么类型、什么时候发生的；</li>
- *   <li><b>信用分流水</b>：这次扣了多少分、有没有被撤销。</li>
- * </ol>
- *
- * <p>之所以不单独建 credit_log 表：本系统信用分只有"违约扣分"和"撤销返还"两种变动，
- * 每一次变动都必然对应一条违约记录，deduct_score + revoked 已经能完整还原分数变化；
- * 需求第 6 章约定数据库只有 6 张表，多一张表反而和文档对不上。</p>
- *
- * <p>撤销采用逻辑撤销（revoked = 1），不做物理删除，
- * 满足"信用分变动记录不可删除"的要求，答辩时也能演示撤销前后的对比。</p>
- */
+/** 保留已撤销的记录，便于追溯信用变动。 */
 @Data
 @TableName("violation")
 public class Violation {
@@ -53,7 +38,6 @@ public class Violation {
     /** 是否已撤销：0 否 / 1 是 */
     private Integer revoked;
 
-    /** 撤销时间 */
     private LocalDateTime revokeTime;
 
     /** 操作人（撤销或手动扣分的管理员）id；系统自动判违约时为空 */

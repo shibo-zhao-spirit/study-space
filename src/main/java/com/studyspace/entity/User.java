@@ -9,10 +9,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-/**
- * 用户表实体
- * <p>user 是 MySQL 关键字，@TableName 里用反引号包起来，生成的 SQL 才不会报语法错误</p>
- */
+/** 表名用反引号包裹，避免与数据库关键字冲突。 */
 @Data
 @TableName("`user`")
 public class User {
@@ -26,13 +23,10 @@ public class User {
     /** BCrypt 加密后的密码，禁止存明文 */
     private String password;
 
-    /** 昵称 */
     private String nickname;
 
-    /** 邮箱 */
     private String email;
 
-    /** 手机号 */
     private String phone;
 
     /** 角色：STUDENT / ADMIN */

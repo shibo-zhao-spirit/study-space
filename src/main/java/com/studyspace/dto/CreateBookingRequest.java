@@ -6,11 +6,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-/**
- * 创建预约请求（A-14）
- * <p>只接收座位和时间，<b>不接收 userId</b>：预约人一律从登录令牌里取，
- * 否则学生改一下请求参数就能替别人下单（需求说明 2.2）。</p>
- */
+/** 用户编号从登录令牌获取，避免冒用他人身份。 */
 @Data
 public class CreateBookingRequest {
 

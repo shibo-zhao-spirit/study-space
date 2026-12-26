@@ -1,8 +1,5 @@
-# ============================================================
 # 校园自习室智能预约与座位调度系统
-# ============================================================
 
-# ---------- 构建产物 ----------
 target/
 build/
 out/
@@ -11,9 +8,7 @@ out/
 !.mvn/wrapper/maven-wrapper.jar
 *.class
 
-# ---------- IDE：IntelliJ IDEA ----------
-# 项目级的 IDEA 配置（compiler.xml / encodings.xml / jarRepositories.xml /
-# misc.xml / vcs.xml）保留在版本库中，其余均为本机本地配置，不入库。
+# 保留共享的项目配置，忽略本地工作区文件。
 .idea/workspace.xml
 .idea/usage.statistics.xml
 .idea/tasks.xml
@@ -35,7 +30,6 @@ out/
 .idea/markdown.xml
 .idea/runConfigurations/
 
-# ---------- IDE：VS Code / Eclipse ----------
 .vscode/
 .classpath
 .project
@@ -43,13 +37,11 @@ out/
 .factorypath
 bin/
 
-# ---------- 操作系统 ----------
 .DS_Store
 Thumbs.db
 desktop.ini
 *~
 
-# ---------- 日志与临时文件 ----------
 *.log
 logs/
 *.tmp

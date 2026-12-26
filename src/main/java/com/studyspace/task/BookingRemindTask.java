@@ -23,24 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * 预约开始前的签到提醒（F-15 通知模块）
- *
- * <p>每分钟扫一次"再过 15 分钟就要开始、且还没签到"的预约，给每个人投一条提醒到 MQ，
- * 由消费者落成站内通知。提醒里带签到码，学生看到通知就能直接签，不用再翻订单。</p>
- *
- * <p><b>为什么用定时扫描，而不是 RabbitMQ 的延迟队列？</b>
- * 延迟消息的两种常见做法在这里都有硬伤：</p>
- * <ul>
- *   <li><b>TTL + 死信队列</b>：RabbitMQ 只检查队头消息是否过期。先投一条"明天上午"的预约
- *       （TTL 二十多个小时），再投一条"今天下午"的（TTL 两小时），后者会被前者的 TTL 堵在队列里，
- *       等十几个小时才轮到它 —— 提醒直接失效。</li>
- *   <li><b>延迟插件</b>：要额外装 {@code rabbitmq_delayed_message_exchange} 插件，
- *       换台机器部署就得再装一遍，对环境要求变高。</li>
- * </ul>
- * <p>定时扫描没有这两个问题：逻辑一眼看得懂、日志里能看到每轮扫到几条、
- * 不依赖任何插件。扫描的"重复执行"风险用 Redis 的 SET NX 标记兜住。</p>
- */
+/** 按预约编号记录提醒，防止重复扫描时再次发送。 */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -50,7 +33,6 @@ public class BookingRemindTask {
     private final SeatMapper seatMapper;
     private final RoomMapper roomMapper;
     private final NotifyProducer notifyProducer;
-    /** 只用来存"这条预约已经提醒过"的标记，避免同一分钟重复扫描造成重复提醒 */
     private final StringRedisTemplate redis;
 
     /** 提前多少分钟提醒 */
@@ -63,11 +45,9 @@ public class BookingRemindTask {
     @Value("${booking.check-in-late-minutes:15}")
     private int checkInLateMinutes;
 
-    /** 每分钟第 0 秒执行 */
     @Scheduled(cron = "0 * * * * ?")
     public void remindUpcoming() {
-        // 先截断到整分钟再算区间：任务实际执行时刻可能带毫秒（10:00:00.037），
-        // 不截断的话 [10:15:00.037, 10:16:00.037) 会漏掉正好 10:15:00 开始的那条预约
+        // 从整分钟开始查询，避免任务执行时的毫秒偏差漏掉整点预约。
         LocalDateTime from = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES).plusMinutes(remindMinutes);
         LocalDateTime to = from.plusMinutes(1);
 
@@ -77,7 +57,7 @@ public class BookingRemindTask {
         }
         log.info("定时任务：发现 {} 条即将开始的预约，准备投递签到提醒", upcoming.size());
 
-        // 顺序、自习室批量查一次，避免每条预约单独查两次（N+1）
+        // 批量查询座位和自习室，避免逐单查库。
         Set<Long> seatIds = upcoming.stream().map(Booking::getSeatId).collect(Collectors.toSet());
         Map<Long, Seat> seatMap = seatIds.isEmpty() ? Map.of()
                 : seatMapper.selectBatchIds(seatIds).stream().collect(Collectors.toMap(Seat::getId, s -> s));
@@ -98,25 +78,19 @@ public class BookingRemindTask {
                         booking.getStartTime().minusMinutes(checkInEarlyMinutes),
                         booking.getStartTime().plusMinutes(checkInLateMinutes)));
             } catch (Exception e) {
-                // 单条失败（理论上 publish 内部已经吞了异常，这里是最后一道保险）不能让整轮扫描中断
+                // 单条投递失败不应中断整轮提醒。
                 log.error("投递签到提醒失败：bookingId={}", booking.getId(), e);
             }
         }
     }
 
-    /**
-     * 标记"这条预约已经提醒过"
-     *
-     * @return true 表示第一次提醒（抢到了标记），false 表示已经提醒过
-     */
     private boolean markReminded(Long bookingId) {
         try {
             Boolean first = redis.opsForValue().setIfAbsent(
                     NotifyConstants.REMIND_KEY_PREFIX + bookingId, "1", NotifyConstants.REMIND_KEY_TTL);
             return !Boolean.FALSE.equals(first);
         } catch (RuntimeException e) {
-            // Redis 不可用时退化成"照常提醒"：宁可极少数情况下重复一条，
-            // 也不要因为缓存故障让所有提醒都发不出去
+            // Redis 不可用时继续提醒，避免整批漏发。
             log.warn("提醒标记写入失败，按未提醒处理：bookingId={}, 原因={}", bookingId, e.getMessage());
             return true;
         }

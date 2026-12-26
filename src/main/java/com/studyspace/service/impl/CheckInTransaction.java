@@ -74,7 +74,7 @@ public class CheckInTransaction {
         }
         long lateMinutes = Duration.between(booking.getStartTime(), now).toMinutes();
         if (lateMinutes > 0) {
-            // 迟到但在窗口内：不扣分，只记日志，答辩时可以演示"迟到签到"
+            // 窗口内迟到只记录日志，不扣分。
             log.info("签到成功（迟到 {} 分钟）：bookingId={}, userId={}", lateMinutes, bookingId, userId);
         } else {
             log.info("签到成功：bookingId={}, userId={}", bookingId, userId);

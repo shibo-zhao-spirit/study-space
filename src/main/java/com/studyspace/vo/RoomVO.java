@@ -7,9 +7,6 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 
-/**
- * 返回给前端自习室信息（A-06 / A-07）
- */
 @Data
 public class RoomVO {
 

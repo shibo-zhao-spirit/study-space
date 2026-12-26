@@ -9,13 +9,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-/**
- * 签到凭证（A-25）
- * <p>学生端"签到页"只用这一个接口：拿到 4 位签到码、签到窗口和倒计时，
- * 不用为了显示一个数字去拉整条预约详情。</p>
- * <p>签到码只在"待签到且签到窗口还没关闭"时下发，签到成功后预约里存的码会被清空，
- * 相当于一次性使用，别人捡到截图也签不了第二次。</p>
- */
+/** 签到页一次获取凭证和窗口，减少重复查询。 */
 @Data
 public class CheckInCodeVO {
 
@@ -34,9 +28,9 @@ public class CheckInCodeVO {
     private String windowStart;
     /** 签到窗口结束 = 预约开始 + 15 分钟 */
     private String windowEnd;
-    /** 距离签到窗口关闭还有多少秒；<= 0 表示已过截止时间，前端倒计时到 0 就停 */
+    /** 剩余整秒数可能为零，截止时刻仍允许签到。 */
     private long remainSeconds;
-    /** 现在能不能签到（状态待签到 + 在窗口内） */
+    /** 待签到且处于窗口内，提交时还要复核实际占用。 */
     private boolean canCheckIn;
     /** 4 位签到码；不能签到时为 null */
     private String checkInCode;

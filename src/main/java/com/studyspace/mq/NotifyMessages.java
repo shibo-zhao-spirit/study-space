@@ -10,16 +10,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
-/**
- * 通知消息工厂
- *
- * <p>业务代码里只写 {@code notifyProducer.publishAfterCommit(NotifyMessages.created(booking, seat, room, ...))}，
- * 至于"座位展示名怎么拼""时段怎么格式化"这些琐事全在这里做一遍，
- * 预约、签到、违约三个模块不用各写一份、也不会各写出一种格式。</p>
- *
- * <p>每个方法都返回完整消息（messageId、事件名、发生时间都填好），
- * 调用方拿到就能直接投递。</p>
- */
+/** 集中组装通知需要的业务数据，正文由消费者生成。 */
 public final class NotifyMessages {
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd");
@@ -83,9 +74,6 @@ public final class NotifyMessages {
         return base(NotifyEvent.BOOKING_COMPLETED, booking, seat, room).build();
     }
 
-    // ------------------------------------------------------------------
-    // 公共部分
-    // ------------------------------------------------------------------
 
     /** 五种预约类通知共用的字段：把重复的 builder 赋值收在一处 */
     private static BookingNotifyMessage.BookingNotifyMessageBuilder base(NotifyEvent event, Booking booking,

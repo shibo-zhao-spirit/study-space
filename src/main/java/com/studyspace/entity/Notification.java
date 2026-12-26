@@ -9,15 +9,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-/**
- * 通知表实体（消息中心）
- *
- * <p>这张表由 MQ 消费端写入，业务方（预约、签到、违约）只负责发消息，不直接插通知。
- * 通知一旦产生就不再修改内容，唯一会变的只有 is_read / read_time 两个字段。</p>
- *
- * <p>表里没有 deleted 字段，所以这里也不加 @TableLogic：
- * 通知是用户自己的数据，删除就是真删，逻辑删除反而会在"未读数"里留下幽灵记录。</p>
- */
+/** 通知由消息消费者写入，业务操作无需等待入库。 */
 @Data
 @TableName("notification")
 public class Notification {

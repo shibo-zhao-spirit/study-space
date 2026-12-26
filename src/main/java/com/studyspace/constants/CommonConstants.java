@@ -2,16 +2,12 @@ package com.studyspace.constants;
 
 import java.time.format.DateTimeFormatter;
 
-/**
- * 全局通用常量
- * <p>与具体业务无关、多个模块都要用的值放这里，避免各 impl 各写一份。</p>
- */
 public final class CommonConstants {
 
     private CommonConstants() {
     }
 
-    /** 分页查询一页最多返回多少条，防止前端传 size=99999 把数据库拖垮 */
+    /** 限制单页条数，避免一次读取过多记录。 */
     public static final int MAX_PAGE_SIZE = 100;
 
     /** 日期时间统一格式 */

@@ -6,10 +6,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-/**
- * 返回给前端的用户信息
- * <p>刻意不包含 password 字段——密码永远不要出现在任何接口的返回值里</p>
- */
+/** 返回用户资料时排除密码。 */
 @Data
 public class UserVO {
 

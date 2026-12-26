@@ -96,7 +96,7 @@ const rules = {
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
 }
 
-// 与 init.sql 里的初始化账号对应，答辩演示时点一下就能切换角色
+// 演示账号与初始化脚本一致。
 const demos = [
   { studentNo: '20230101001', password: '123456', label: '张三', role: 'STUDENT' },
   { studentNo: '20230101002', password: '123456', label: '李四', role: 'STUDENT' },

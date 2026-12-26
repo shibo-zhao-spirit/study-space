@@ -354,7 +354,6 @@ function switchToPc() {
   line-height: 22px;
 }
 
-/* ---------- 三格统计 ---------- */
 .stats {
   display: flex;
   gap: 8px;
@@ -385,7 +384,6 @@ function switchToPc() {
   color: var(--ink-400);
 }
 
-/* ---------- 菜单 ---------- */
 .menu-card {
   padding: 4px 16px;
 }

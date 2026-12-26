@@ -78,9 +78,6 @@ public class ViolationServiceImpl implements ViolationService {
     @Value("${violation.recent-limit:20}")
     private int recentLimit;
 
-    // ------------------------------------------------------------------
-    // 记账：给预约 / 签到模块调用
-    // ------------------------------------------------------------------
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -93,7 +90,7 @@ public class ViolationServiceImpl implements ViolationService {
             // MANUAL 必须走管理员手动扣分入口，那里会校验操作人和扣分上限
             throw new BusinessException(ResultCode.PARAM_ERROR, "自动违约类型只能是 NO_SHOW 或 LATE_CANCEL");
         }
-        // 幂等：一张预约单只记一条违约，定时任务重复扫描同一条预约时直接返回
+        // 同一预约只记一次违约，防止重复扫描扣分。
         if (violationMapper.countByBooking(bookingId) > 0) {
             log.info("该预约已记过违约，跳过：bookingId={}", bookingId);
             return 0;
@@ -101,7 +98,6 @@ public class ViolationServiceImpl implements ViolationService {
 
         User user = userMapper.selectById(userId);
         if (user == null) {
-            // 用户被删除属于数据异常，记日志即可，不能让定时任务因此中断
             log.warn("违约人不存在，跳过记违约：userId={}, bookingId={}", userId, bookingId);
             return 0;
         }
@@ -127,9 +123,6 @@ public class ViolationServiceImpl implements ViolationService {
         return points;
     }
 
-    // ------------------------------------------------------------------
-    // 查询
-    // ------------------------------------------------------------------
 
     @Override
     public CreditVO myCredit(Long userId) {
@@ -152,7 +145,7 @@ public class ViolationServiceImpl implements ViolationService {
         boolean disabled = user.getStatus() != UserConstants.STATUS_NORMAL;
         boolean canBook = !disabled && score >= creditLimit && !banned;
 
-        // 最近 N 天的违约明细，撤销掉的不算：撤销意味着这次违约不成立，不该再挂在学生名下
+        // 已撤销的违约不计入近期记录。
         LocalDateTime since = now.minusDays(recentDays);
         LambdaQueryWrapper<Violation> wrapper = new LambdaQueryWrapper<Violation>()
                 .eq(Violation::getUserId, userId)
@@ -211,8 +204,7 @@ public class ViolationServiceImpl implements ViolationService {
                 .eq(filterType, Violation::getType, type)
                 .eq(revoked != null, Violation::getRevoked, revoked);
 
-        // 关键字搜的是用户表（学号或昵称），先查出命中的用户 id 再过滤违约记录。
-        // 没命中任何一个用户时直接返回空页，不用再查一次 count
+        // 先按学号或昵称找用户，没有匹配时跳过违约查询。
         if (StringUtils.hasText(keyword)) {
             List<Long> matchedUserIds = userMapper.findIdsByKeyword(keyword.trim());
             if (matchedUserIds.isEmpty()) {
@@ -230,9 +222,6 @@ public class ViolationServiceImpl implements ViolationService {
         return new PageResult<>(total, safePage, safeSize, assemble(violationMapper.selectList(wrapper)));
     }
 
-    // ------------------------------------------------------------------
-    // 纠错：撤销 / 手动扣分
-    // ------------------------------------------------------------------
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -245,20 +234,19 @@ public class ViolationServiceImpl implements ViolationService {
             throw new BusinessException(ResultCode.VIOLATION_ALREADY_REVOKED);
         }
 
-        // 条件更新：两个人同时点撤销，只有一个能把 revoked 从 0 改成 1
+        // 并发撤销时只有一条更新能成功，避免重复返分。
         int rows = violationMapper.markRevoked(violationId, LocalDateTime.now(), operatorId,
                 withRevokeNote(violation.getReason(), reason));
         if (rows == 0) {
             throw new BusinessException(ResultCode.VIOLATION_ALREADY_REVOKED);
         }
 
-        // 返还信用分：撤销意味着这次违约不成立，扣掉的分要还回去（上限 100）
         int points = violation.getDeductScore() == null ? 0 : violation.getDeductScore();
         if (points > 0) {
             creditService.recoverIfExpired(violation.getUserId(), LocalDateTime.now());
             userMapper.increaseCredit(violation.getUserId(), points, UserConstants.DEFAULT_CREDIT_SCORE);
             User after = userMapper.selectById(violation.getUserId());
-            // 分数回到限制线以上，禁约也就没有依据了，顺手解除
+            // 分数恢复到门槛后解除禁约。
             if (after != null && creditOf(after) >= creditLimit && after.getBanUntil() != null) {
                 userMapper.updateBanUntil(violation.getUserId(), null);
                 log.info("撤销后信用分恢复，解除禁约：userId={}", violation.getUserId());
@@ -277,7 +265,6 @@ public class ViolationServiceImpl implements ViolationService {
             throw new BusinessException(ResultCode.NOT_FOUND, "被扣分的学生不存在");
         }
         if (UserConstants.ROLE_ADMIN.equals(target.getRole())) {
-            // 管理员之间互相扣分没有意义，也容易变成"人情分"，直接拦住
             throw new BusinessException(ResultCode.PARAM_ERROR, "只能给学生扣分，不能扣管理员");
         }
 
@@ -308,9 +295,6 @@ public class ViolationServiceImpl implements ViolationService {
         return assemble(List.of(violation)).get(0);
     }
 
-    // ------------------------------------------------------------------
-    // 私有方法
-    // ------------------------------------------------------------------
 
     /** 按类型取配置的扣分值 */
     private int pointsOf(ViolationType type) {
@@ -321,7 +305,6 @@ public class ViolationServiceImpl implements ViolationService {
         };
     }
 
-    /** 自动违约的原因文案只在这里生成，两个调用方不用各写一份 */
     private String reasonOf(ViolationType type, int points) {
         return switch (type) {
             case NO_SHOW -> "超过签到截止时间仍未签到，座位自动释放，扣 " + points + " 分";
@@ -330,11 +313,7 @@ public class ViolationServiceImpl implements ViolationService {
         };
     }
 
-    /**
-     * 扣分并视情况禁约
-     * <p>先原子扣分，再读一次结果决定要不要写 ban_until——
-     * 读到的分数是本事务刚改过的值，不会有并发覆盖问题。</p>
-     */
+    /** 先扣分再读新分数，按扣分后的结果判断是否禁约。 */
     private void applyDeduct(Long userId, int points) {
         creditService.recoverIfExpired(userId, LocalDateTime.now());
         userMapper.decreaseCredit(userId, points);
@@ -343,7 +322,7 @@ public class ViolationServiceImpl implements ViolationService {
             return;
         }
         LocalDateTime banUntil = LocalDateTime.now().plusDays(banDays);
-        // 已经有一个更长的禁约期就不缩短：连续违约时按"最后一次违约 + N 天"顺延
+        // 连续违约可延长禁约期，但不能缩短已有期限。
         if (after.getBanUntil() == null || after.getBanUntil().isBefore(banUntil)) {
             userMapper.updateBanUntil(userId, banUntil);
             log.info("信用分 {} 低于 {}，禁止预约至 {}：userId={}",
@@ -351,7 +330,7 @@ public class ViolationServiceImpl implements ViolationService {
         }
     }
 
-    /** 撤销说明追加到原违约原因后面，形成完整留痕；超出字段长度就截断 */
+    /** 追加撤销说明保留原始原因，超出字段长度时截断。 */
     private String withRevokeNote(String original, String note) {
         String base = original == null ? "" : original;
         String suffix = StringUtils.hasText(note) ? "；已撤销：" + note.trim() : "；已撤销";
@@ -362,7 +341,6 @@ public class ViolationServiceImpl implements ViolationService {
         return text.length() <= MAX_REASON_LENGTH ? text : text.substring(0, MAX_REASON_LENGTH);
     }
 
-    /** 信用分页的说明文字：能预约 / 禁约期内 / 分数不足三种情况 */
     private String creditMessage(int score, boolean banned, LocalDateTime banUntil, int recentCount) {
         if (!banned && score >= creditLimit) {
             return recentCount == 0
@@ -375,11 +353,7 @@ public class ViolationServiceImpl implements ViolationService {
         return "信用分 " + score + " 分低于 " + creditLimit + " 分，暂时无法预约";
     }
 
-    /**
-     * 批量组装 VO
-     * <p>违约人、操作人、预约、座位、自习室各查一次批量取回，
-     * 一页 10 条记录只发 5 条 SQL，而不是每条记录查 5 次。</p>
-     */
+    /** 批量读取关联信息，避免逐条查询违约记录对应的用户和预约。 */
     private List<ViolationVO> assemble(List<Violation> violations) {
         if (violations == null || violations.isEmpty()) {
             return List.of();
@@ -399,8 +373,7 @@ public class ViolationServiceImpl implements ViolationService {
             }
         }
 
-        // 用 Collections.emptyMap() 而不是 Map.of()：operatorId 可能为 null，
-        // Map.of() 返回的不可变集合 get(null) 会抛 NPE
+        // 操作人可能为空，使用允许空键查询的空集合。
         Map<Long, User> userMap = userIds.isEmpty() ? Collections.emptyMap()
                 : userMapper.selectBatchIds(userIds).stream()
                 .collect(Collectors.toMap(User::getId, u -> u));

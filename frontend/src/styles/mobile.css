@@ -1,8 +1,3 @@
-/* ==========================================================================
-   移动端（APP 端）
-   与桌面端共用 index.css 里的设计令牌，布局改成「底部标签栏 + 单列卡片」，
-   触控目标不小于 44px。桌面浏览器访问 /m 时按 430px 居中显示，方便投屏演示。
-   ========================================================================== */
 
 .m-app {
   position: relative;
@@ -33,7 +28,6 @@ body.is-m-app .el-message {
   top: calc(14px + env(safe-area-inset-top));
 }
 
-/* ---------- 页面容器 ---------- */
 .m-page {
   flex: 1;
   padding: 0 16px calc(78px + env(safe-area-inset-bottom));
@@ -48,7 +42,6 @@ body.is-m-app .el-message {
   padding-bottom: calc(88px + env(safe-area-inset-bottom));
 }
 
-/* ---------- 顶部标题 ---------- */
 .m-head {
   padding: calc(18px + env(safe-area-inset-top)) 0 12px;
 }
@@ -66,7 +59,6 @@ body.is-m-app .el-message {
   color: var(--ink-500);
 }
 
-/* ---------- 导航条 ---------- */
 .m-navbar {
   display: flex;
   align-items: center;
@@ -104,7 +96,6 @@ body.is-m-app .el-message {
   white-space: nowrap;
 }
 
-/* ---------- 卡片 ---------- */
 .m-card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -127,7 +118,6 @@ body.is-m-app .el-message {
   color: var(--ink-900);
 }
 
-/* ---------- 按钮 ---------- */
 .m-btn {
   display: inline-flex;
   align-items: center;
@@ -185,7 +175,6 @@ body.is-m-app .el-message {
   font-size: 13px;
 }
 
-/* ---------- 表单 ---------- */
 .m-field {
   margin-bottom: 14px;
 }
@@ -227,7 +216,6 @@ body.is-m-app .el-message {
   color: var(--seat-inuse);
 }
 
-/* ---------- 标签 ---------- */
 .m-tag {
   display: inline-flex;
   align-items: center;
@@ -241,7 +229,6 @@ body.is-m-app .el-message {
   white-space: nowrap;
 }
 
-/* ---------- 横向滚动条（日期、筛选） ---------- */
 .m-scroll-x {
   display: flex;
   gap: 8px;
@@ -293,7 +280,6 @@ body.is-m-app .el-message {
   font-weight: 500;
 }
 
-/* ---------- 分段控件 ---------- */
 .m-segment {
   display: flex;
   gap: 2px;
@@ -329,7 +315,6 @@ body.is-m-app .el-message {
   box-shadow: 0 1px 3px rgba(16, 32, 46, 0.12);
 }
 
-/* ---------- 底部标签栏 ---------- */
 .m-tabbar {
   position: fixed;
   bottom: 0;
@@ -381,7 +366,6 @@ body.is-m-app .el-message {
   text-align: center;
 }
 
-/* ---------- 底部固定操作条 ---------- */
 .m-actionbar {
   position: fixed;
   bottom: 0;
@@ -397,7 +381,6 @@ body.is-m-app .el-message {
   backdrop-filter: blur(12px);
 }
 
-/* ---------- 底部抽屉 ---------- */
 .m-mask {
   position: fixed;
   inset: 0;
@@ -454,7 +437,6 @@ body.is-m-app .el-message {
   opacity: 0;
 }
 
-/* ---------- 空状态与加载 ---------- */
 .m-empty {
   padding: 48px 16px;
   text-align: center;
@@ -468,7 +450,6 @@ body.is-m-app .el-message {
   color: var(--ink-700);
 }
 
-/* ---------- 列表行 ---------- */
 .m-row {
   display: flex;
   align-items: center;

@@ -18,11 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * 预约接口（A-14 ~ A-17）
- * <p>当前用户身份一律从令牌里取（SecurityUtils），接口参数里没有 userId，
- * 学生就算改请求体也动不了别人的预约。</p>
- */
+/** 从登录令牌读取身份，防止替他人下单。 */
 @RestController
 @RequestMapping("/api/bookings")
 @RequiredArgsConstructor
@@ -30,14 +26,12 @@ public class BookingController {
 
     private final BookingService bookingService;
 
-    /** A-14 创建预约：冲突检查、本人重复检查、每日次数、信用分都在 service 里 */
     @PostMapping
     public Result<BookingVO> create(@Valid @RequestBody CreateBookingRequest request) {
         LoginUser user = SecurityUtils.currentUser();
         return Result.success("预约成功", bookingService.create(user.getId(), request));
     }
 
-    /** A-15 我的预约列表，可按状态筛选 */
     @GetMapping
     public Result<PageResult<BookingVO>> list(@RequestParam(defaultValue = "1") int page,
                                               @RequestParam(defaultValue = "10") int size,
@@ -45,7 +39,6 @@ public class BookingController {
         return Result.success(bookingService.pageMine(SecurityUtils.currentUserId(), page, size, status));
     }
 
-    /** A-16 预约详情：本人或管理员 */
     @GetMapping("/{id}")
     public Result<BookingVO> detail(@PathVariable Long id) {
         LoginUser user = SecurityUtils.currentUser();

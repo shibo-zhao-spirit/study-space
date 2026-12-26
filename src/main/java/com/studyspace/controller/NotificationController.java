@@ -13,15 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * 通知接口（消息中心）
- *
- * <p>四个接口全都不用传 userId：接收人一律从令牌里取，
- * 学生改请求参数也看不到别人的通知。</p>
- *
- * <p>这里没有任何"写通知"的接口——通知只能由 MQ 消费端产生，
- * 不开放给前端直接创建，避免出现伪造的系统通知。</p>
- */
+/** 按登录身份限定接收人，避免访问他人通知。 */
 @RestController
 @RequestMapping("/api/notifications")
 @RequiredArgsConstructor

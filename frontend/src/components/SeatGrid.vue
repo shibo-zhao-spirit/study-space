@@ -46,13 +46,7 @@ import { computed } from 'vue'
 import { Select } from '@element-plus/icons-vue'
 import { SEAT_STATUS, SEAT_STATUS_ORDER, SEAT_TYPE } from '@/utils/constants'
 
-/**
- * 座位网格
- * <p>后端给的是 rowCount / colCount + 每个座位的 rowNo / colNo，
- * 这里按行列铺成二维网格，缺的格子留空，走廊自然就出现了，不用后端拼数组。</p>
- * <p>status 由父组件算好再传进来：查"现在"用座位实时状态，
- * 查"某个未来时段"用空闲名单推算，网格本身不关心时间。</p>
- */
+/** 行列间留空可显示走廊，座位状态由父页面按查询时段提供。 */
 const props = defineProps({
   seats: { type: Array, default: () => [] },
   rowCount: { type: Number, default: 0 },
@@ -88,11 +82,7 @@ const gridStyle = computed(() => ({
   gridAutoRows: `${cellSize.value}px`
 }))
 
-/**
- * 单元格边长
- * <p>按可用宽度算，并限制在 40-64 之间：4 行 5 列的小房间不会出现一个座位占半屏，
- * 30 列的大教室也不会把格子压成看不清的小方块（超出时横向滚动）。</p>
- */
+/** 限制格子大小，列数过多时横向滚动，保证座位号可读。 */
 const cellSize = computed(() => {
   const cols = props.colCount || 1
   const gap = 8

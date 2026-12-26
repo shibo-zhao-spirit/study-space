@@ -10,9 +10,6 @@ import lombok.Data;
 
 import java.time.LocalTime;
 
-/**
- * 新增 / 修改自习室请求（A-08 / A-09）
- */
 @Data
 public class RoomRequest {
 
@@ -36,7 +33,7 @@ public class RoomRequest {
     @NotNull(message = "关闭时间不能为空")
     private LocalTime closeTime;
 
-    /** 不传默认 OPEN；只能填 OPEN / CLOSED / MAINTENANCE */
+    /** 新增时默认开放，修改时省略则保留原状态。 */
     @Pattern(regexp = "OPEN|CLOSED|MAINTENANCE", message = "状态只能是 OPEN、CLOSED、MAINTENANCE")
     private String status;
 

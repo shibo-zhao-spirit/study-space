@@ -20,11 +20,7 @@ function cacheUser(user) {
   }
 }
 
-/**
- * 登录状态
- * <p>令牌和用户信息落 localStorage，刷新页面不掉登录；
- * 用户信息只用于展示（昵称、角色、信用分），权限判断仍以后端返回为准。</p>
- */
+/** 刷新页面后从本地恢复登录信息，再向服务器核对。 */
 export const useUserStore = defineStore('user', {
   state: () => ({
     token: getToken(),
