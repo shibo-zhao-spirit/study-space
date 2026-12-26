@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="700" viewBox="0 0 1260 700" role="img" aria-labelledby="title desc">
+<title id="title">偏好满足率（%）</title>
+<desc id="desc">首位推荐命中偏好的请求数 ÷ 有候选的请求数。三档负载各五次模拟的均值。误差线为一个样本标准差。</desc>
+<style>text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-size:21px;fill:#162d40}.heading{font-size:34px;font-weight:700}.small{font-size:18px;fill:#405568}.number{font-size:18px;font-family:Arial,sans-serif;font-weight:600}</style>
+<rect width="1260" height="700" fill="white"/>
+<text class="heading" x="50" y="54">偏好满足率（%）</text>
+<text x="50" y="94" class="small">首位推荐命中偏好的请求数 ÷ 有候选的请求数</text>
+<rect x="54" y="125" width="24" height="18" fill="#105886"/><text x="90" y="142">A　双因素</text>
+<rect x="304" y="125" width="24" height="18" fill="#118579"/><text x="340" y="142">B　仅偏好</text>
+<rect x="548" y="125" width="24" height="18" fill="#c57822"/><text x="584" y="142">C　仅时间</text>
+<rect x="790" y="125" width="24" height="18" fill="#76548e"/><text x="826" y="142">D　原版频次与位置</text>
+<path d="M94 574H1210" stroke="#648096"/><text x="77" y="580" text-anchor="end" class="small">0</text>
+<path d="M94 502H1210" stroke="#d9e2ea"/><text x="77" y="508" text-anchor="end" class="small">20</text>
+<path d="M94 430H1210" stroke="#d9e2ea"/><text x="77" y="436" text-anchor="end" class="small">40</text>
+<path d="M94 358H1210" stroke="#d9e2ea"/><text x="77" y="364" text-anchor="end" class="small">60</text>
+<path d="M94 286H1210" stroke="#d9e2ea"/><text x="77" y="292" text-anchor="end" class="small">80</text>
+<path d="M94 214H1210" stroke="#d9e2ea"/><text x="77" y="220" text-anchor="end" class="small">100</text>
+<text x="278" y="611" text-anchor="middle">每日 100 次请求</text>
+<text x="651" y="611" text-anchor="middle">每日 200 次请求</text>
+<text x="1024" y="611" text-anchor="middle">每日 300 次请求</text>
+<g id="A100"><title>A · 100 · 83.40000000 ± 1.39751967</title>
+<rect x="129.5" y="273.760" width="60" height="300.240" fill="#105886"/>
+<path d="M159.5 268.729v10.062 M152.5 268.729h14 M152.5 278.791h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="159.5" y="257.73" text-anchor="middle" class="number">83.40</text></g>
+<g id="B100"><title>B · 100 · 84.82857143 ± 0.84152437</title>
+<rect x="208.5" y="268.617" width="60" height="305.383" fill="#118579"/>
+<path d="M238.5 265.588v6.059 M231.5 265.588h14 M231.5 271.647h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="238.5" y="254.59" text-anchor="middle" class="number">84.83</text></g>
+<g id="C100"><title>C · 100 · 33.45714286 ± 1.31475147</title>
+<rect x="287.5" y="453.554" width="60" height="120.446" fill="#c57822"/>
+<path d="M317.5 448.821v9.466 M310.5 448.821h14 M310.5 458.287h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="317.5" y="437.82" text-anchor="middle" class="number">33.46</text></g>
+<g id="D100"><title>D · 100 · 77.54285714 ± 1.59527363</title>
+<rect x="366.5" y="294.846" width="60" height="279.154" fill="#76548e"/>
+<path d="M396.5 289.103v11.486 M389.5 289.103h14 M389.5 300.589h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="396.5" y="278.10" text-anchor="middle" class="number">77.54</text></g>
+<g id="A200"><title>A · 200 · 73.44161879 ± 1.34093406</title>
+<rect x="502.5" y="309.610" width="60" height="264.390" fill="#105886"/>
+<path d="M532.5 304.783v9.655 M525.5 304.783h14 M525.5 314.438h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="532.5" y="293.78" text-anchor="middle" class="number">73.44</text></g>
+<g id="B200"><title>B · 200 · 75.65831122 ± 1.20748126</title>
+<rect x="581.5" y="301.630" width="60" height="272.370" fill="#118579"/>
+<path d="M611.5 297.283v8.694 M604.5 297.283h14 M604.5 305.977h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="611.5" y="286.28" text-anchor="middle" class="number">75.66</text></g>
+<g id="C200"><title>C · 200 · 34.00982003 ± 0.82138894</title>
+<rect x="660.5" y="451.565" width="60" height="122.435" fill="#c57822"/>
+<path d="M690.5 448.608v5.914 M683.5 448.608h14 M683.5 454.522h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="690.5" y="437.61" text-anchor="middle" class="number">34.01</text></g>
+<g id="D200"><title>D · 200 · 75.09756754 ± 0.89843739</title>
+<rect x="739.5" y="303.649" width="60" height="270.351" fill="#76548e"/>
+<path d="M769.5 300.414v6.469 M762.5 300.414h14 M762.5 306.883h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="769.5" y="289.41" text-anchor="middle" class="number">75.10</text></g>
+<g id="A300"><title>A · 300 · 68.01930674 ± 0.86878975</title>
+<rect x="875.5" y="329.130" width="60" height="244.870" fill="#105886"/>
+<path d="M905.5 326.003v6.255 M898.5 326.003h14 M898.5 332.258h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="905.5" y="315.00" text-anchor="middle" class="number">68.02</text></g>
+<g id="B300"><title>B · 300 · 70.39904236 ± 0.72346060</title>
+<rect x="954.5" y="320.563" width="60" height="253.437" fill="#118579"/>
+<path d="M984.5 317.959v5.209 M977.5 317.959h14 M977.5 323.168h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="984.5" y="306.96" text-anchor="middle" class="number">70.40</text></g>
+<g id="C300"><title>C · 300 · 33.15410382 ± 0.69296390</title>
+<rect x="1033.5" y="454.645" width="60" height="119.355" fill="#c57822"/>
+<path d="M1063.5 452.151v4.989 M1056.5 452.151h14 M1056.5 457.140h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="1063.5" y="441.15" text-anchor="middle" class="number">33.15</text></g>
+<g id="D300"><title>D · 300 · 71.45291049 ± 0.67549742</title>
+<rect x="1112.5" y="316.770" width="60" height="257.230" fill="#76548e"/>
+<path d="M1142.5 314.338v4.864 M1135.5 314.338h14 M1135.5 319.201h14" stroke="#152c42" stroke-width="1.7"/>
+<text x="1142.5" y="303.34" text-anchor="middle" class="number">71.45</text></g>
+<path d="M50 637H1210" stroke="#d9e2ea"/><text x="50" y="672" class="small">独立模拟评价　每组每档 5 次，每次 7 天。柱高表示均值，误差线表示 ±1 个样本标准差。</text></svg>
