@@ -125,21 +125,42 @@ CREATE TABLE `notification` (
     KEY `idx_user_read` (`user_id`, `is_read`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='通知表';
 
---  基础数据
+-- 以下仅用于本地演示。固定一次导入时间，避免脚本执行中日期发生变化。
+SET @clock = NOW();
+SET @today = DATE(@clock);
+SET @tomorrow = @today + INTERVAL 1 DAY;
+-- 开门时间决定前端的半小时档。第一档比导入时晚约 10 分钟，结束仍在同一天。
+SET @slot = TIMESTAMP(@today, MAKETIME(HOUR(@clock), MINUTE(@clock), 0)) + INTERVAL 10 MINUTE;
+SET @slot = IF(HOUR(@slot) = 23, TIMESTAMP(@tomorrow), @slot);
+-- 让通常的现场操作发生在开放时段内，提前签到后立即签退也能累计占用。
+SET @open = IF(TIME(@slot) >= '00:30:00', TIME(@slot - INTERVAL 30 MINUTE), TIME(@slot));
+SET @using_start = LEAST(@clock, TIMESTAMP(@today, '22:59:00'));
 
--- 用户：1 个管理员 + 3 个学生，初始密码统一为 123456（BCrypt 加密）
+-- 用户：1 个管理员 + 8 个学生，初始密码统一为 123456（BCrypt 加密）
 INSERT INTO `user` (`id`, `student_no`, `password`, `nickname`, `email`, `phone`, `role`, `credit_score`, `ban_until`) VALUES
 (1, 'A0001',       '$2a$10$oVw0RyPSt0BtXoag5OfDHuIvpiovAl3qwzez104y3wKMcjyKRbIBO', '系统管理员', 'admin@campus.edu.cn',    '13800000000', 'ADMIN',   100, NULL),
 (2, '20230101001', '$2a$10$ZjD2jPtH3weLox698.9RzOf4uoHJRYM92pZhMiR7k.xa1T7rkpKSW', '张三',       'zhangsan@campus.edu.cn', '13800000001', 'STUDENT', 100, NULL),
 (3, '20230101002', '$2a$10$BU1Q5Uy90ts/4aDBSEDbsOJ70kUIyhJkDO1rxs6ylWm5AKTrgRpwe', '李四',       'lisi@campus.edu.cn',     '13800000002', 'STUDENT',  90, NULL),
-(4, '20230101003', '$2a$10$fUbD0QRC2R.Wan5UJHlIaOw2YZ8bO.mP66alWQxRUYb4wsP7lDAI6', '王五',       'wangwu@campus.edu.cn',   '13800000003', 'STUDENT',  50, DATE_ADD(NOW(), INTERVAL 7 DAY));
+(4, '20230101003', '$2a$10$fUbD0QRC2R.Wan5UJHlIaOw2YZ8bO.mP66alWQxRUYb4wsP7lDAI6', '王五',       'wangwu@campus.edu.cn',   '13800000003', 'STUDENT',  50, DATE_ADD(@clock, INTERVAL 7 DAY));
 
--- 自习室：3 间开放 + 1 间维护中（用于演示状态过滤）
+-- 复制本地样例的 BCrypt 密文。三个邻座学生各自只有两笔预约。
+INSERT INTO user (id,student_no,password,nickname,role,credit_score,ban_until)
+SELECT 5,'20230101004',password,'新同学','STUDENT',100,NULL FROM user WHERE id=2
+UNION ALL SELECT 6,'20230101005',password,'到期同学','STUDENT',50,@clock - INTERVAL 1 MINUTE FROM user WHERE id=2
+UNION ALL SELECT 7,'20230101006',password,'邻座甲','STUDENT',100,NULL FROM user WHERE id=2
+UNION ALL SELECT 8,'20230101007',password,'邻座乙','STUDENT',100,NULL FROM user WHERE id=2
+UNION ALL SELECT 9,'20230101008',password,'邻座丙','STUDENT',100,NULL FROM user WHERE id=2;
+
+-- 保留常规自习室，演示用房间另列。
 INSERT INTO `room` (`id`, `name`, `building`, `floor`, `open_time`, `close_time`, `status`, `description`) VALUES
 (1, '图书馆三楼自习室',   '图书馆',   3, '08:00:00', '22:00:00', 'OPEN',        '普通自习室，共 4 行 5 列'),
 (2, '图书馆四楼静音自习室', '图书馆',  4, '08:00:00', '22:30:00', 'OPEN',        '禁止交谈，手机静音'),
 (3, '教学楼B201考研自习室', '教学楼B',  2, '07:30:00', '23:00:00', 'OPEN',        '考研专用，共 4 行 6 列'),
 (4, '旧馆一楼自习室',     '旧图书馆', 1, '08:00:00', '18:00:00', 'MAINTENANCE', '空调检修中，暂不开放');
+
+INSERT INTO room (id,name,building,floor,open_time,close_time,status,description) VALUES
+(5,'签到演示室','演示楼',1,@open,'23:59:00','OPEN','按导入时间生成时段，选择与预置单同一时段预约一小时'),
+(6,'三座对比室','演示楼',2,'00:00:00','23:59:00','OPEN','选择明天 14:00–16:00，对比新老用户');
 
 -- 座位按"行 × 列"批量生成，座位号形如 A01，id 显式指定便于预约单引用
 -- 编号规则：id = 房间基数 + (行-1) * 列数 + 列
@@ -165,6 +186,14 @@ FROM (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4) r
 CROSS JOIN (SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
             UNION ALL SELECT 5 UNION ALL SELECT 6) c;
 
+INSERT INTO seat (id,room_id,seat_no,row_no,col_no,seat_type,status) VALUES
+(301,5,'A01',1,1,'WINDOW','FREE'), (302,5,'A02',1,2,'NORMAL','FREE'),
+(303,5,'A03',1,3,'POWER','FREE'), (304,5,'A04',1,4,'NORMAL','FREE'),
+(305,5,'A05',1,5,'WINDOW','FREE'), (306,5,'A06',1,6,'POWER','FREE'),
+(401,6,'A01',1,1,'WINDOW','FREE'), (402,6,'A02',1,2,'NORMAL','DISABLED'),
+(403,6,'A03',1,3,'POWER','DISABLED'), (404,6,'B01',2,1,'WINDOW','FREE'),
+(405,6,'B02',2,2,'NORMAL','DISABLED'), (406,6,'B03',2,3,'NORMAL','FREE');
+
 -- 回写每个自习室的座位总数
 UPDATE `room` r SET r.`seat_count` = (SELECT COUNT(*) FROM `seat` s WHERE s.`room_id` = r.`id` AND s.`deleted` = 0);
 
@@ -172,63 +201,71 @@ UPDATE `room` r SET r.`seat_count` = (SELECT COUNT(*) FROM `seat` s WHERE s.`roo
 INSERT INTO `booking` (`id`, `booking_no`, `user_id`, `seat_id`, `start_time`, `end_time`, `status`, `check_in_code`, `check_in_time`, `check_out_time`, `cancel_reason`, `create_time`) VALUES
 -- 已完成：张三昨天 09:00-11:00，正常签到签退
 (1, 'BK20261123001', 2, 1,
-    TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '11:00:00'),
-    'COMPLETED', '6821', TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '08:52:00'), TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '11:03:00'), NULL,
-    TIMESTAMP(CURDATE() - INTERVAL 2 DAY, '20:15:00')),
+    TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '11:00:00'),
+    'COMPLETED', '6821', TIMESTAMP(@today - INTERVAL 1 DAY, '08:52:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '11:03:00'), NULL,
+    TIMESTAMP(@today - INTERVAL 2 DAY, '20:15:00')),
 -- 违约：李四昨天 14:00-16:00 没来签到
 (2, 'BK20261123002', 3, 12,
-    TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '14:00:00'), TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '16:00:00'),
+    TIMESTAMP(@today - INTERVAL 1 DAY, '14:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '16:00:00'),
     'NO_SHOW', '3095', NULL, NULL, NULL,
-    TIMESTAMP(CURDATE() - INTERVAL 2 DAY, '21:40:00')),
--- 待签到：张三今天 15:00-17:00，签到窗口 14:45-15:15，演示签到用
-(3, 'BK20261124001', 2, 2,
-    TIMESTAMP(CURDATE(), '15:00:00'), TIMESTAMP(CURDATE(), '17:00:00'),
-    'PENDING_CHECKIN', '4471', NULL, NULL, NULL,
-    TIMESTAMP(CURDATE(), '09:12:00')),
--- 使用中：李四今天 14:00-16:00 已签到
-(4, 'BK20261124002', 3, 12,
-    TIMESTAMP(CURDATE(), '14:00:00'), TIMESTAMP(CURDATE(), '16:00:00'),
-    'CHECKED_IN', '8823', TIMESTAMP(CURDATE(), '13:58:00'), NULL, NULL,
-    TIMESTAMP(CURDATE(), '09:30:00')),
+    TIMESTAMP(@today - INTERVAL 2 DAY, '21:40:00')),
+-- 张三可以另约 A01，或者直接使用 A02 的窗口内订单。李四在另一间房使用中。
+(3, 'BK-3', 2, 302, @slot, @slot + INTERVAL 60 MINUTE,
+    'PENDING_CHECKIN', '4471', NULL, NULL, NULL, @clock - INTERVAL 1 MINUTE),
+(4, 'BK-4', 3, 401, @using_start, @using_start + INTERVAL 60 MINUTE,
+    'CHECKED_IN', '8823', @using_start, NULL, NULL, @using_start - INTERVAL 30 MINUTE),
 -- 已取消：王五明天 10:00-12:00 主动取消
 (5, 'BK20261124003', 4, 20,
-    TIMESTAMP(CURDATE() + INTERVAL 1 DAY, '10:00:00'), TIMESTAMP(CURDATE() + INTERVAL 1 DAY, '12:00:00'),
+    TIMESTAMP(@today + INTERVAL 1 DAY, '10:00:00'), TIMESTAMP(@today + INTERVAL 1 DAY, '12:00:00'),
     'CANCELLED', '1207', NULL, NULL, '临时有事，提前取消',
-    TIMESTAMP(CURDATE(), '10:05:00')),
+    @clock - INTERVAL 1 MINUTE),
 -- 以下 4 条是王五的历史违约记录（对应 violation 表），座位在 3 号考研自习室
 (6, 'BK20261118001', 4, 201,
-    TIMESTAMP(CURDATE() - INTERVAL 6 DAY, '09:00:00'), TIMESTAMP(CURDATE() - INTERVAL 6 DAY, '11:00:00'),
-    'NO_SHOW', '5512', NULL, NULL, NULL, TIMESTAMP(CURDATE() - INTERVAL 7 DAY, '18:20:00')),
+    TIMESTAMP(@today - INTERVAL 6 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 6 DAY, '11:00:00'),
+    'NO_SHOW', '5512', NULL, NULL, NULL, TIMESTAMP(@today - INTERVAL 7 DAY, '18:20:00')),
 (7, 'BK20261119001', 4, 205,
-    TIMESTAMP(CURDATE() - INTERVAL 5 DAY, '10:00:00'), TIMESTAMP(CURDATE() - INTERVAL 5 DAY, '12:00:00'),
-    'NO_SHOW', '7340', NULL, NULL, NULL, TIMESTAMP(CURDATE() - INTERVAL 6 DAY, '19:05:00')),
+    TIMESTAMP(@today - INTERVAL 5 DAY, '10:00:00'), TIMESTAMP(@today - INTERVAL 5 DAY, '12:00:00'),
+    'NO_SHOW', '7340', NULL, NULL, NULL, TIMESTAMP(@today - INTERVAL 6 DAY, '19:05:00')),
 (8, 'BK20261120001', 4, 211,
-    TIMESTAMP(CURDATE() - INTERVAL 4 DAY, '13:00:00'), TIMESTAMP(CURDATE() - INTERVAL 4 DAY, '15:00:00'),
-    'NO_SHOW', '2268', NULL, NULL, NULL, TIMESTAMP(CURDATE() - INTERVAL 5 DAY, '20:30:00')),
+    TIMESTAMP(@today - INTERVAL 4 DAY, '13:00:00'), TIMESTAMP(@today - INTERVAL 4 DAY, '15:00:00'),
+    'NO_SHOW', '2268', NULL, NULL, NULL, TIMESTAMP(@today - INTERVAL 5 DAY, '20:30:00')),
 (9, 'BK20261121001', 4, 221,
-    TIMESTAMP(CURDATE() - INTERVAL 3 DAY, '15:00:00'), TIMESTAMP(CURDATE() - INTERVAL 3 DAY, '17:00:00'),
-    'NO_SHOW', '9034', NULL, NULL, NULL, TIMESTAMP(CURDATE() - INTERVAL 4 DAY, '21:00:00'));
+    TIMESTAMP(@today - INTERVAL 3 DAY, '15:00:00'), TIMESTAMP(@today - INTERVAL 3 DAY, '17:00:00'),
+    'NO_SHOW', '9034', NULL, NULL, NULL, TIMESTAMP(@today - INTERVAL 4 DAY, '21:00:00'));
 
--- 这里写入演示状态，页面按预约记录计算实时占用。
-UPDATE `seat` SET `status` = 'BOOKED' WHERE `id` = 2;
-UPDATE `seat` SET `status` = 'IN_USE' WHERE `id` = 12;
+-- 明日 14–16 时，B01、B03、A01 的右侧空档分别为 120、0、30 分钟。
+INSERT INTO booking (id,booking_no,user_id,seat_id,start_time,end_time,status,check_in_code) VALUES
+(10,'BK-10',7,404,TIMESTAMP(@tomorrow,'12:00'),TIMESTAMP(@tomorrow,'14:00'),'PENDING_CHECKIN','3101'),
+(11,'BK-11',7,404,TIMESTAMP(@tomorrow,'18:00'),TIMESTAMP(@tomorrow,'19:00'),'PENDING_CHECKIN','3102'),
+(12,'BK-12',8,406,TIMESTAMP(@tomorrow,'12:00'),TIMESTAMP(@tomorrow,'14:00'),'PENDING_CHECKIN','3201'),
+(13,'BK-13',8,406,TIMESTAMP(@tomorrow,'16:00'),TIMESTAMP(@tomorrow,'17:00'),'PENDING_CHECKIN','3202'),
+(14,'BK-14',9,401,TIMESTAMP(@tomorrow,'12:00'),TIMESTAMP(@tomorrow,'14:00'),'PENDING_CHECKIN','3301'),
+(15,'BK-15',9,401,TIMESTAMP(@tomorrow,'16:30'),TIMESTAMP(@tomorrow,'17:30'),'PENDING_CHECKIN','3302');
 
 -- 违约记录：李四 1 次 + 王五 4 次 + 管理员手动扣分 1 次 = 王五信用分 50
 INSERT INTO `violation` (`user_id`, `booking_id`, `type`, `deduct_score`, `happen_time`, `reason`, `operator_id`) VALUES
-(3, 2, 'NO_SHOW', 10, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '16:15:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
-(4, 6, 'NO_SHOW', 10, TIMESTAMP(CURDATE() - INTERVAL 6 DAY, '11:15:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
-(4, 7, 'NO_SHOW', 10, TIMESTAMP(CURDATE() - INTERVAL 5 DAY, '12:15:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
-(4, 8, 'NO_SHOW', 10, TIMESTAMP(CURDATE() - INTERVAL 4 DAY, '15:15:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
-(4, 9, 'NO_SHOW', 10, TIMESTAMP(CURDATE() - INTERVAL 3 DAY, '17:15:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
-(4, NULL, 'MANUAL', 10, TIMESTAMP(CURDATE() - INTERVAL 2 DAY, '10:00:00'), '多次占座不来，管理员手动扣分', 1);
+(3, 2, 'NO_SHOW', 10, TIMESTAMP(@today - INTERVAL 1 DAY, '14:16:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
+(4, 6, 'NO_SHOW', 10, TIMESTAMP(@today - INTERVAL 6 DAY, '09:16:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
+(4, 7, 'NO_SHOW', 10, TIMESTAMP(@today - INTERVAL 5 DAY, '10:16:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
+(4, 8, 'NO_SHOW', 10, TIMESTAMP(@today - INTERVAL 4 DAY, '13:16:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
+(4, 9, 'NO_SHOW', 10, TIMESTAMP(@today - INTERVAL 3 DAY, '15:16:00'), '超过签到截止时间仍未签到，座位自动释放', NULL),
+(4, NULL, 'MANUAL', 10, @clock, '多次占座不来，管理员手动扣分', 1);
+
+-- 保留一笔已撤销的临近取消及一名刚到恢复时间的学生。
+INSERT INTO booking (id,booking_no,user_id,seat_id,start_time,end_time,status,check_in_code,cancel_reason,create_time)
+VALUES (16,'BK-16',3,101,TIMESTAMP(@today - INTERVAL 2 DAY,'10:00'),TIMESTAMP(@today - INTERVAL 2 DAY,'11:00'),
+'CANCELLED','5620','临时有事',TIMESTAMP(@today - INTERVAL 3 DAY,'16:00'));
+INSERT INTO violation (user_id,booking_id,type,deduct_score,happen_time,reason,revoked,revoke_time,operator_id) VALUES
+(3,16,'LATE_CANCEL',10,TIMESTAMP(@today - INTERVAL 2 DAY,'09:50'),'临近开始取消，申诉通过',1,@clock - INTERVAL 1 DAY,1),
+(6,NULL,'MANUAL',50,@clock - INTERVAL 7 DAY - INTERVAL 1 MINUTE,'模拟禁约期已满',0,NULL,1);
 
 -- 通知
 INSERT INTO `notification` (`user_id`, `title`, `content`, `type`, `is_read`, `read_time`) VALUES
-(2, '预约成功', '您已成功预约【图书馆三楼自习室 A02】座位，时间 15:00-17:00，请在开始前 15 分钟至开始后 15 分钟内到场签到，签到码 4471。', 'BOOKING', 0, NULL),
-(2, '预约已完成', '您昨日 09:00-11:00 的预约已正常签退，本次使用已计入按时完成记录。', 'BOOKING', 1, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '11:05:00')),
-(3, '签到成功', '您已成功签到【图书馆三楼自习室 C02】，离开时请记得签退。', 'BOOKING', 1, TIMESTAMP(CURDATE(), '13:59:00')),
+(2, '预约成功', CONCAT('签到演示室 A02，开始时间 ', DATE_FORMAT(@slot,'%m-%d %H:%i'),'，签到码 4471。'), 'BOOKING', 0, NULL),
+(2, '预约已完成', '您昨日 09:00-11:00 的预约已正常签退，本次使用已计入按时完成记录。', 'BOOKING', 1, TIMESTAMP(@today - INTERVAL 1 DAY, '11:05:00')),
+(3, '签到成功', '您已成功签到【三座对比室 A01】，离开时请记得签退。', 'BOOKING', 1, @using_start),
 (3, '违约提醒', '您昨日 14:00-16:00 的预约未签到，已记违约一次并扣 10 分，当前信用分 90。', 'VIOLATION', 0, NULL),
-(4, '信用分低于限制线', '您的信用分已降至 50 分，7 天内无法预约座位，到期自动恢复。请按时签到以恢复信用。', 'CREDIT', 0, NULL);
+(4, '信用分低于限制线', '您的信用分已降至 50 分，7 天内无法预约座位，到期查询信用时恢复至 60 分。', 'CREDIT', 0, NULL);
 
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -237,3 +274,5 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- SELECT COUNT(*) AS 用户数 FROM `user`;
 -- SELECT COUNT(*) AS 座位数 FROM `seat`;
 -- SELECT status, COUNT(*) FROM `booking` GROUP BY status;
+SELECT @clock AS imported_at, @slot AS first_slot, @slot - INTERVAL 15 MINUTE AS check_in_opens,
+       @slot + INTERVAL 15 MINUTE AS check_in_deadline, @tomorrow AS comparison_date;

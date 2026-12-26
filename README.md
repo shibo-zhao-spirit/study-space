@@ -51,7 +51,7 @@
 - 学号注册（BCrypt 加密存储）、学号 + 密码登录、退出登录
 - JWT 无状态令牌 + Redis 白名单：注销、被顶下线、改密码后令牌立即失效
 - 单会话控制：同一账号新登录会把旧登录顶下线
-- 登录失败计数：连续失败 5 次锁定账号 15 分钟，防暴力破解
+- 登录失败计数：15 分钟内累计失败 5 次锁定账号 5 分钟，防暴力破解
 - 用户身份**只从令牌解析**，任何"我的数据"都不接受前端传 `userId`
 - 角色权限：`STUDENT` 可预约 / 签到 / 签退，`ADMIN` 额外可维护自习室与座位、代学生取消
 
@@ -92,11 +92,11 @@
 
 ### 消息通知
 
-- 预约成功、开始前 15 分钟提醒、取消、超时未签到、预约完成与信用恢复都会发送通知
+- 预约成功、开始前 15 分钟提醒、取消、超时未签到、到期自动完成与信用恢复有对应通知。手动签退只更新订单
 - **业务主流程不等待通知**：预约、签到、违约模块只负责"往 RabbitMQ 发一条消息"，通知落库由消费者异步完成
 - 消息在**事务提交后**才投递：事务回滚不会产生"数据库里没有预约、学生却收到预约成功"的幽灵通知
-- 消费失败自动重试（首次 + 2 次，指数退避），仍失败转**死信队列** `study.notify.dlq` 留存，消息不丢
-- 消费端**幂等**：用 `messageId` 在 Redis 里 SET NX 占位，RabbitMQ 重投同一条消息不会产生两条通知
+- 消费失败自动重试（首次 + 2 次，指数退避），仍失败转**死信队列** `study.notify.dlq` ，可供排查
+- 消费端**幂等**：用 `messageId` 在 Redis 里 SET NX 占位，在标记有效且 Redis 可用时跳过重复投递
 - 站内消息中心：分页列表、按分类筛选、只看未读、未读数角标、单条/全部标记已读
 - 通知的收发都是"尽力而为"：RabbitMQ 挂掉时预约照常成功，只丢通知，不影响业务
 
@@ -113,7 +113,7 @@
 
 | 层次 | 选型 | 版本 | 说明 |
 | --- | --- | --- | --- |
-| 语言 | Java | 源码级别 17（运行 JDK 25） | — |
+| 语言 | Java | 源码级别 17（本轮运行 JDK 21） | — |
 | 框架 | Spring Boot | 3.5.6 | Web 模块为 `spring-boot-starter-web` |
 | 安全 | Spring Security + JWT | 6 / 0.12.7 | 基于 JJWT 实现无状态鉴权，认证失败由 `SecurityConfig` 直接输出 JSON |
 | 持久层 | MyBatis-Plus | 3.5.18.1 | `mybatis-plus-spring-boot3-starter` |
@@ -260,7 +260,7 @@ SELECT id, booking_no FROM booking WHERE booking_no LIKE 'TMP-%' OR booking_no L
 
 1. **提交后才发**：`NotifyProducer.publishAfterCommit()` 用 `TransactionSynchronization#afterCommit` 把投递挂在事务上。事务回滚时 `afterCommit` 根本不执行，不会发出"数据库里没有、学生却收到"的幽灵通知。
 2. **投递失败不抛**：`convertAndSend` 外面套了 try-catch，只记 error 日志。RabbitMQ 挂掉时预约照样成功——通知是"尽力而为"，不是"必须成功"。
-3. **消费端幂等**：RabbitMQ 是**至少一次**投递，消费者 ack 前宕机会重投。用 `messageId` 做 Redis `SET NX` 占位，重复消息直接跳过；若落库失败，会把刚写的标记删掉再抛异常，否则重投那次会被自己刚写的标记挡住，通知永久丢失。
+3. **消费去重**。用 `messageId` 在 Redis 占位 3 天。重复标记会跳过，插入过程抛错时尝试删除标记再重试。Redis 出错时继续处理，可能重复。发布没有事务发件箱，Redis 占位与数据库提交也不原子，不能保证零丢失或恰好一次。
 
 **失败兜底**：消费抛异常 → 容器按 `spring.rabbitmq.listener.simple.retry` 重试（首次 + 2 次，1s/2s 退避）→ 仍失败则 reject 且不重回队列 → 按队列上的 `dead-letter-exchange` 转进 `study.notify.dlq`，管理台里能看到堆积，人工处理而不是悄悄丢掉。
 
@@ -269,7 +269,7 @@ SELECT id, booking_no FROM booking WHERE booking_no LIKE 'TMP-%' OR booking_no L
 - TTL + 死信只检查队头：先投"明天上午"（TTL 20h）、再投"今天下午"（TTL 2h），后者会被前者堵住，提醒直接迟到十几个小时；
 - 延迟插件要额外装 `rabbitmq_delayed_message_exchange`，换台机器部署就得再装一遍。
 
-定时扫描每分钟取 `[now+15min, now+16min)` 这一个左闭右开区间，把 `now` 截断到整分钟，相邻两轮首尾相接、不重不漏；重复执行的风险用 Redis 的 `notify:remind:{bookingId}` 标记兜住。
+定时扫描每分钟取 `[now+15min, now+16min)` 这一个左闭右开区间，把 `now` 截断到整分钟，正常逐分钟运行时相邻两轮首尾相接，停机可能漏提醒；重复执行的风险用 Redis 的 `notify:remind:{bookingId}` 标记兜住。
 
 ---
 
@@ -357,136 +357,66 @@ SELECT id, booking_no FROM booking WHERE booking_no LIKE 'TMP-%' OR booking_no L
 
 ## 快速开始
 
-### 环境要求
-
-- JDK 17 及以上（本项目在 JDK 25 上运行）
-- Maven 3.9+
-- MySQL 8.0+
-- Redis 8.8.1（用于登录态、通知与提醒去重）
-- RabbitMQ 4.4.1（用于预约通知；**未启动时业务照常可用**，只是收不到站内通知，日志里会有投递失败记录）
-
-### RabbitMQ 启动（便携版，无需安装服务）
-
-本项目在 `D:\develop\RabbitMQ-4.4.1` 下放了一份免安装的 RabbitMQ + Erlang，双击即可：
-
-```bat
-D:\develop\RabbitMQ-4.4.1\start-rabbitmq.bat
-```
-
-- 服务地址：`amqp://localhost:5672`，账号 `guest / guest`
-- 管理台：<http://localhost:15672>（同样 `guest / guest`），能在 Queues 里看到 `study.notify.queue` 的 ready / consumers，演示时很直观
-- 首次启动若提示 `PRECONDITION_FAILED`，说明 broker 上留着属性不一致的旧队列，去管理台把 `study.notify.*` 删掉后重启即可
-
-### 使用虚拟机上的 Redis / RabbitMQ
-
-`application.yaml` 里这两个中间件的地址都写成「环境变量 + 默认值」形式，默认值指向虚拟机 `192.168.200.128`：
-
-| 中间件 | 环境变量 | 默认值 |
-| --- | --- | --- |
-| Redis | `REDIS_HOST` / `REDIS_PORT` / `REDIS_DB` / `REDIS_PASSWORD` | `192.168.200.128` / `6379` / `0` / 空 |
-| RabbitMQ | `RABBITMQ_HOST` / `RABBITMQ_PORT` / `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` / `RABBITMQ_VHOST` | `192.168.200.128` / `5672` / `guest` / `guest` / `/` |
-
-切换环境不用改代码，启动前设置变量即可：
-
-```bash
-# 连虚拟机（账号或密码与默认不同时）
-REDIS_PASSWORD=study123 RABBITMQ_USERNAME=study RABBITMQ_PASSWORD=study123 \
-java -jar target/study-space-0.0.1-SNAPSHOT.jar
-
-# 切回本机
-REDIS_HOST=127.0.0.1 RABBITMQ_HOST=127.0.0.1 java -jar target/study-space-0.0.1-SNAPSHOT.jar
-```
-
-**两个必踩的坑：**
-
-1. **RabbitMQ 的 `guest` 只允许本机连接**。虚拟机上的 broker 若没额外建远程账号，从宿主机连 `guest` 会被拒，日志里是 `PLAIN login refused: user 'guest' can only connect via localhost`。解决办法二选一：
-   - 在虚拟机上建远程账号（只需一次）：
-     ```bash
-     rabbitmqctl add_user study study123
-     rabbitmqctl set_permissions -p / study ".*" ".*" ".*"
-     ```
-   - 不想动虚拟机配置，就走 SSH 端口转发，让连接在 broker 看来来自本机：
-     ```bash
-     ssh -L 6379:127.0.0.1:6379 -L 5672:127.0.0.1:5672 -L 15672:127.0.0.1:15672 root@192.168.200.128
-     # 另开终端
-     REDIS_HOST=127.0.0.1 RABBITMQ_HOST=127.0.0.1 java -jar target/study-space-0.0.1-SNAPSHOT.jar
-     ```
-     这个方式同时绕过 Redis 的 `bind 127.0.0.1` 与 `protected-mode`，虚拟机上什么都不用改。
-
-2. **Redis 若开了 `requirepass`，必须设 `REDIS_PASSWORD`**，否则启动后第一次登录直接 500，日志里是 `NOAUTH Authentication required`。
-
-
-### 1. 初始化数据库
-
-```bash
-mysql -u root -p < sql/init.sql
-```
-
-脚本会创建 `study_space` 库、6 张表和演示数据，**可重复执行**（先 DROP 再 CREATE）。
-
-### 2. 修改本地配置
-
-编辑 `src/main/resources/application.yaml`：
-
-```yaml
-spring:
-  datasource:
-    url: jdbc:mysql://127.0.0.1:3306/study_space?serverTimezone=Asia/Shanghai
-    username: root
-    password: 你的密码
-  data:
-    redis:
-      host: 127.0.0.1
-      port: 6379
-  rabbitmq:
-    host: 127.0.0.1
-    port: 5672
-    username: guest
-    password: guest
-    virtual-host: /
-```
-
-### 3. 启动
-
-```bash
-mvn spring-boot:run
-# 或
-mvn -DskipTests package && java -jar target/study-space-0.0.1-SNAPSHOT.jar
-```
-
-服务默认监听 `8080`。
-
 ### 快速启动（Docker Compose）
 
-#### 前置条件
+只在本机演示。使用 Docker Desktop 的 Linux 容器或 Docker Engine 和 Compose v2，确保能拉取镜像并访问 Maven、npm 仓库。主机的 3306、6379、5672、15672、8080、5173 端口应空闲，按北京时间演示。仓库根目录包含 `docker-compose.yml`，以下命令从这里执行。
 
-- Docker Desktop（Windows / macOS）或已安装 Compose 插件的 Docker Engine。
-
-在仓库根目录执行：
+1. 首次下载和构建可提前做。推荐先构建再启动，让签到窗口留给现场操作。
 
 ```bash
-# 构建镜像并启动所有服务
-docker compose up -d --build
-
-# 查看服务日志
-docker compose logs -f
-
-# 停止服务并删除容器、网络及命名数据卷（数据库和 RabbitMQ 数据会一并清除）
-docker compose down -v
+docker compose version
+docker compose config --quiet
+docker compose pull mysql redis rabbitmq
+docker compose build app frontend
+docker compose up -d
+docker compose ps
+docker compose logs --tail 60 app
 ```
 
-首次启动时 MySQL 会执行 `sql/init.sql`，应用会等待 MySQL、Redis 和 RabbitMQ 健康检查通过后启动。请等待 MySQL 初始化完成后再登录。
+2. 新 MySQL 卷第一次启动时自动执行 [sql/init.sql](sql/init.sql)，一次创建六张表并导入演示数据。等 MySQL、Redis、RabbitMQ 均为 healthy，后端日志显示 Started StudySpaceApplication 后，访问 [电脑端](http://127.0.0.1:5173/login) 或 [移动网页](http://127.0.0.1:5173/m/login)。如需一条命令从零构建并启动，使用 `docker compose up -d --build`。
+3. Nginx 监听宿主机 5173 并将 `/api` 转发到 app:8080。MySQL 8 使用库 study_space，Redis 8.8.1 和 RabbitMQ 4.4.1-management 分别使用 6379 和 5672。[管理台](http://127.0.0.1:15672) 用本地样例账号 `guest / guest`，查看 `study.notify.queue` 是否有消费者。所有端口仅发布到本机回环地址。默认 MySQL root 密码 `123456`，首次创建卷前可设置 `MYSQL_ROOT_PASSWORD`、`RABBITMQ_USERNAME` 和 `RABBITMQ_PASSWORD`。不要将默认凭据或演示库用于公网部署。
+4. 在根目录查看本次窗口和订单数。用完执行 `docker compose down`，保留数据卷。重启已有卷不会重新生成样例。
 
-| 服务 | 访问地址 / 端口 | 说明 |
-| --- | --- | --- |
-| 前端 | <http://localhost:5173> | Nginx 托管页面并代理 `/api` |
-| 后端 | <http://localhost:8080> | Spring Boot API |
-| MySQL | `localhost:3306` | 数据库 `study_space` |
-| Redis | `localhost:6379` | 未配置密码 |
-| RabbitMQ | `localhost:5672` | AMQP，默认账号 `guest / guest` |
-| RabbitMQ 管理台 | <http://localhost:15672> | 默认账号 `guest / guest` |
+```bash
+docker compose exec mysql mysql -uroot -p study_space -e "SELECT NOW(),start_time,start_time - INTERVAL 15 MINUTE AS opens,start_time + INTERVAL 15 MINUTE AS deadline FROM booking WHERE id=3; SELECT status,COUNT(*) FROM booking GROUP BY status"
+```
 
-演示账号见下方「演示账号」表。MySQL root 密码默认是 `123456`，可通过 `MYSQL_ROOT_PASSWORD` 覆盖；覆盖时应用会使用同一个变量连接数据库。修改 `sql/init.sql` 后，已有 MySQL 数据卷不会重新执行初始化脚本，需要先运行 `docker compose down -v` 清除数据卷再启动。
+**重新演示前注意数据安全。** `sql/init.sql` 会删除并重建 study_space 的六张业务表。仅对确认可丢弃的独立演示库使用。以下命令用于已运行的本地演示容器，先停写入端，在 MySQL 容器中执行已挂载脚本。重新登录，避免使用旧会话。若旧消息队列还有待消费数据，应先处理完再重置。不要在真实库运行，也不需要删除数据卷。
+
+```bash
+docker compose stop frontend app
+docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" < /docker-entrypoint-initdb.d/001-init.sql'
+docker compose up -d app frontend
+```
+
+### 在宿主机运行前后端
+
+这是另一种启动方式。准备 JDK 17 或 21、Maven 3.9、Node.js 22 或 24 和 npm。不要同时运行占用同一端口的 app、frontend 容器。
+
+```bash
+docker compose up -d mysql redis rabbitmq
+docker compose ps
+# 等三项均健康后，在第一个终端运行
+mvn spring-boot:run
+```
+
+```bash
+# 第二个终端从仓库根目录运行
+cd frontend
+npm ci
+npm run dev
+```
+
+本地环境默认连接 127.0.0.1，Vite 代理 5173 → 8080。如果覆盖了 Compose 默认密码，启动 Maven 前给本机进程设置对应的 `SPRING_DATASOURCE_PASSWORD`、`RABBITMQ_USERNAME`、`RABBITMQ_PASSWORD`。其他可覆盖项包括 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`REDIS_HOST`、`REDIS_PORT`、`REDIS_DB`、`REDIS_PASSWORD`、`RABBITMQ_HOST`、`RABBITMQ_PORT` 和 `RABBITMQ_VHOST`。不使用容器时，在空的本地演示环境启动上述同版本服务，在 MySQL 客户端从项目根目录执行 `source sql/init.sql`，再按这两个终端的步骤启动。
+
+### 现场演示
+
+- **校验数据。** 首次导入有 9 个账号、6 间自习室、68 个座位、16 笔预约和 8 条违约记录。预约覆盖待签到、使用中、已完成、已取消、未签到违约。违约含已撤销的临近取消。定时任务运行后状态会改变。以下均为本地虚拟数据。
+- **先比较推荐。** 在两个独立浏览器会话中分别用张三和新同学登录，进入“三座对比室”，选导入次日 14:00–16:00，先不下单。张三只有一次靠窗记录，前三名为 B01 62、B03 55、A01 46。新同学依次为 B03 60、B01 52、A01 36。下单或签到改变占用与历史，先完成对比再操作。
+- **同一新单走完全程。** 用新同学进入“签到演示室”，选择脚本末尾 first_slot 所在日期、对应开始时间和 60 分钟时长。取任一可用推荐座位并确认，在“我的预约”找到刚生成的单，使用本单四位码签到，确认变为使用中，再签退查看已完成和消息。预约开始必须在未来。常规时段请在导入后约 9 分钟内下单。若要展示冲突，可先让两个账号都选中同一空座，第一人先提交，第二人随后提交。
+- **时间边界。** 建议在北京时间 08:00–22:40 执行导入。脚本按导入分钟加 10 分钟排档。22:50–23:49 导入时，本日无法容纳该档一小时，改用次日 00:00，23:45 才进入签到窗口。23:50 后档位自然跨到次日。凌晨开门前签到的部分不计占用。错过新单的下单时间，可改用张三的预置 BK-3（A02）在开始前后 15 分钟内签到。超过截止请在独立演示库重新导入。
+- **管理核对。** 用 A0001 进入预约管理，按学号找到新单，核查已完成。数据概览选 7 天，切换预约量与系统实际使用率。未过截止的订单暂不计入签到率，数秒使用可能显示为 0%，可在接口查看 usedMinutes。演示代取消时另选一笔未来待签到单。用到期同学查询信用，核对 50 分恢复为 60 分和一条通知。禁用、恢复可选无有效预约的学生。
+- [本轮分项验收与执行范围](docs/acceptance/phase4.md)。本机实际运行了原生服务及前后端。Docker 镜像标签已查询，尚未在 Docker 环境启动验证。
 
 ### 并发抢座测试
 
@@ -513,42 +443,13 @@ node --test frontend/test/*.test.js
 npm --prefix frontend run build
 ```
 
-### 4. 验证
-
-```bash
-# 登录拿 token
-curl -X POST http://localhost:8080/api/login \
-  -H "Content-Type: application/json" \
-  -d '{"studentNo":"20230101001","password":"123456"}'
-
-# 查空闲座位
-curl "http://localhost:8080/api/rooms/1/free-seats?date=2026-11-25&startTime=10:00&endTime=12:00" \
-  -H "Authorization: Bearer <token>"
-
-# 创建预约
-curl -X POST http://localhost:8080/api/bookings \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <token>" \
-  -d '{"seatId":1,"startTime":"2026-11-25 10:00:00","endTime":"2026-11-25 12:00:00"}'
-
-# 查站内通知（创建后等 1 秒，消息经 RabbitMQ 异步落库）
-curl "http://localhost:8080/api/notifications?page=1&size=5" \
-  -H "Authorization: Bearer <token>"
-
-# 未读角标
-curl "http://localhost:8080/api/notifications/unread-count" \
-  -H "Authorization: Bearer <token>"
-```
-
----
-
 ## 前端界面（frontend）
 
 前端在 `frontend/` 目录，Vue 3 + Vite + Element Plus，接口通过 5173 → 8080 的代理转发，无需额外配置跨域。
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev      # http://localhost:5173
 npm run build    # 产物在 frontend/dist
 ```
@@ -561,7 +462,7 @@ npm run build    # 产物在 frontend/dist
 - 管理员可在预约开始前代取消待签到订单。提交后释放座位并通知学生，信用分不变。
 - 只有学生账号能启停。禁用成功后清除登录会话，重新启用后需要重新登录。查看信用不会修改分数或触发恢复通知。
 
-移动端（APP 端）：学生端的手机布局在 `/m` 下，手机浏览器打开站点根路径会自动进入，电脑上可在用户菜单里点「手机版预览」。包含登录注册、自习室列表、选座预约、我的预约、签到签退、信用分、消息、我的八个页面，底部标签栏导航，选座页用底部操作条和确认抽屉。
+移动网页：学生端的手机布局在 `/m` 下，手机浏览器打开站点根路径会自动进入，电脑上可在用户菜单里点「手机版预览」。包含登录注册、自习室列表、选座预约、我的预约、签到签退、信用分、消息、我的等九个页面，底部标签栏导航，选座页用底部操作条和确认抽屉。
 
 前端细节（目录结构、页面与接口对应关系、移动端说明、设计说明）见 [`frontend/README.md`](frontend/README.md)。
 
@@ -569,7 +470,7 @@ npm run build    # 产物在 frontend/dist
 
 ## 配置说明
 
-业务阈值集中在 `application.yaml`，答辩演示改参数无需重新编译：
+业务阈值配置在 `application.yaml`。调整后需同步前端规则提示。
 
 | 配置项 | 默认值 | 含义 |
 | --- | --- | --- |
@@ -586,11 +487,11 @@ npm run build    # 产物在 frontend/dist
 | `violation.late-cancel-deduct` | 10 | 临近开始取消扣分 |
 | `violation.manual-max-points` | 100 | 管理员手动扣分单次上限 |
 | `notify.remind-minutes` | 15 | 预约开始前多少分钟发"即将开始"提醒 |
-| `notify.consumer.prefetch` | 10 | 消费者单次预取条数 |
-| `notify.consumer.max-retries` | 2 | 消费失败重试次数（首次之外，总计最多 3 次） |
-| `notify.consumer.initial-interval-ms` | 1000 | 首次重试间隔，之后按 `multiplier` 递增 |
+| `spring.rabbitmq.listener.simple.prefetch` | 10 | 消费者单次预取条数 |
+| `spring.rabbitmq.listener.simple.retry.max-attempts` | 3 | 含首次的尝试次数 |
+| `spring.rabbitmq.listener.simple.retry.initial-interval` | 1000 | 首次重试间隔，之后按 `multiplier` 递增 |
 | `login.max-fail-times` | 5 | 连续登录失败几次锁定 |
-| `login.lock-minutes` | 15 | 锁定时长 |
+| `login.lock-minutes` | 5 | 锁定时长 |
 | `login.single-session` | true | 是否只允许一个有效会话 |
 | `jwt.expire-minutes` | 120 | 令牌有效期 |
 
@@ -600,12 +501,17 @@ npm run build    # 产物在 frontend/dist
 
 ## 演示账号
 
+**仅供本地演示。** 以下均为虚拟账号，仅在专用演示库使用。新同学和到期同学需手动输入学号。不同学生对比时使用两个浏览器会话。
+
 | 学号 | 密码 | 角色 | 说明 |
 | --- | --- | --- | --- |
 | `A0001` | `123456` | ADMIN | 系统管理员 |
 | `20230101001` | `123456` | STUDENT | 张三，信用分 100 |
 | `20230101002` | `123456` | STUDENT | 李四，信用分 90 |
 | `20230101003` | `123456` | STUDENT | 王五，信用分 50（禁约中，可演示信用分拦截） |
+| `20230101004` | `123456` | STUDENT | 新同学，零历史，同一新单全流程 |
+| `20230101005` | `123456` | STUDENT | 到期同学，首次查询信用触发恢复 |
+| `20230101006` 至 `20230101008` | `123456` | STUDENT | 邻座甲、乙、丙，构造三座算例 |
 
 ---
 
