@@ -1,6 +1,7 @@
 package com.studyspace;
 
 import com.studyspace.common.BusinessException;
+import com.studyspace.entity.Booking;
 import com.studyspace.service.StatisticsService;
 import com.studyspace.vo.AdminStatisticsVO;
 import org.junit.jupiter.api.Test;
@@ -73,5 +74,28 @@ class StatisticsDatabaseTest extends BookingTestData {
         BusinessException error = assertThrows(BusinessException.class, () -> statistics.get(days));
 
         assertTrue(error.getMessage().contains("7、30 或 90"));
+    }
+
+    @Test
+    void databaseSortsOccupancyBySeatAndCheckInTimeBeforeMerging() {
+        LocalDate yesterday = LocalDate.now().minusDays(1);
+        Long other = addSeat();
+        // 故意先插入较晚签到的单，再插入另一座，验证数据库返回顺序。
+        insertCompleted(seatId, yesterday.atTime(9, 45), 45);
+        insertCompleted(other, yesterday.atTime(9, 0), 60);
+        insertCompleted(seatId, yesterday.atTime(9, 0), 60);
+        insertCompleted(seatId, yesterday.minusDays(7).atTime(12, 0), 120);
+
+        Map<String, Object> row = roomRow(statistics.get(7));
+
+        assertEquals(3, row.get("bookingCount"));
+        assertEquals(150.0, row.get("usedMinutes"));
+        assertEquals(2, row.get("seatCount"));
+    }
+
+    private void insertCompleted(Long seat, LocalDateTime checkIn, int duration) {
+        Booking booking = insertBooking(userId, seat, checkIn, checkIn.plusHours(2), "COMPLETED");
+        jdbc.update("UPDATE booking SET check_in_time = ?, check_out_time = ? WHERE id = ?",
+                checkIn, checkIn.plusMinutes(duration), booking.getId());
     }
 }

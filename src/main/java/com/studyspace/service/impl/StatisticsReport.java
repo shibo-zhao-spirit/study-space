@@ -89,30 +89,47 @@ class StatisticsReport {
     }
 
     void calculateUsage(List<Booking> bookings) {
-        for (RoomTotals totals : rooms.values()) {
-            Room room = totals.room;
-            for (int day = 0; day < dailyBookings.length; day++) {
-                LocalDate date = from.toLocalDate().plusDays(day);
-                LocalDateTime open = date.atTime(room.getOpenTime());
-                LocalDateTime close = date.atTime(room.getCloseTime());
-                if (now.isBefore(close)) close = now;
-                totals.openMinutes += totals.seats * minutes(open, close);
-            }
-        }
+        calculateCapacity();
+        Long previousSeat = null;
+        LocalDateTime countedUntil = from;
         for (Booking booking : bookings) {
             RoomTotals totals = availableSeats.get(booking.getSeatId());
             if (totals == null || booking.getCheckInTime() == null) continue;
             if (BookingStatus.CANCELLED.name().equals(booking.getStatus())) continue;
+            if (!booking.getSeatId().equals(previousSeat)) {
+                previousSeat = booking.getSeatId();
+                countedUntil = from;
+            }
+            // 同座已按签到时间排序，之前算过的部分不能再次累加。
             LocalDate date = booking.getStartTime().toLocalDate();
-            LocalDateTime open = date.atTime(totals.room.getOpenTime());
-            LocalDateTime close = date.atTime(totals.room.getCloseTime());
             LocalDateTime start = booking.getCheckInTime();
+            LocalDateTime open = date.atTime(totals.room.getOpenTime());
+            if (start.isBefore(open)) start = open;
+            if (start.isBefore(countedUntil)) start = countedUntil;
+
             LocalDateTime end = booking.getCheckOutTime();
             if (end == null) end = booking.getEndTime();
-            if (start.isBefore(open)) start = open;
+            LocalDateTime close = date.atTime(totals.room.getCloseTime());
             if (end.isAfter(close)) end = close;
+            // 统计结束是明天零点，当前时刻一定更早。
             if (end.isAfter(now)) end = now;
+            if (!end.isAfter(start)) continue;
             totals.usedMinutes += minutes(start, end);
+            countedUntil = end;
+        }
+    }
+
+    private void calculateCapacity() {
+        LocalDate today = now.toLocalDate();
+        int fullDays = dailyBookings.length - 1;
+        for (RoomTotals totals : rooms.values()) {
+            if (totals.seats == 0) continue;
+            LocalDateTime open = today.atTime(totals.room.getOpenTime());
+            LocalDateTime close = today.atTime(totals.room.getCloseTime());
+            // 没有历史布局，以当前开放时间估算往日容量。今天只累加已经开放的部分。
+            double previousMinutes = fullDays * minutes(open, close);
+            double todayMinutes = minutes(open, now.isBefore(close) ? now : close);
+            totals.openMinutes = totals.seats * (previousMinutes + todayMinutes);
         }
     }
 
@@ -139,7 +156,7 @@ class StatisticsReport {
             openMinutes += totals.openMinutes;
         }
         // 各室容量不同，先加总座位分钟，再相除。
-        overview.put("utilizationRate", rate(usedMinutes, openMinutes));
+        addUsage(overview, usedMinutes, openMinutes);
         List<Map<String, Object>> trend = new ArrayList<>();
         for (int day = 0; day < dailyBookings.length; day++) {
             String date = from.toLocalDate().plusDays(day).toString();
@@ -163,8 +180,14 @@ class StatisticsReport {
         row.put("roomName", totals.room.getName());
         row.put("bookingCount", totals.bookings);
         row.put("seatCount", totals.seats);
-        row.put("utilizationRate", rate(totals.usedMinutes, totals.openMinutes));
+        addUsage(row, totals.usedMinutes, totals.openMinutes);
         return row;
+    }
+
+    private void addUsage(Map<String, Object> row, double usedMinutes, double openMinutes) {
+        row.put("usedMinutes", round(usedMinutes));
+        row.put("openMinutes", round(openMinutes));
+        row.put("utilizationRate", rate(usedMinutes, openMinutes));
     }
 
     private Double rate(double part, double total) {

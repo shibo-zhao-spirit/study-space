@@ -79,6 +79,8 @@ class StatisticsReportTest {
         assertEquals(5, after.getOverview().get("totalBookings"));
         assertEquals(20.0, after.getOverview().get("cancelRate"));
         for (AdminStatisticsVO result : List.of(before, after)) {
+            assertEquals(240.0, result.getOverview().get("usedMinutes"));
+            assertEquals(1200.0, result.getOverview().get("openMinutes"));
             assertEquals(20.0, result.getOverview().get("utilizationRate"));
             assertEquals(20.0, result.getRoomUtilization().get(0).get("utilizationRate"));
             assertEquals(66.7, result.getOverview().get("checkInRate"));
@@ -109,5 +111,86 @@ class StatisticsReportTest {
         assertNull(result.getOverview().get("cancelRate"));
         assertNull(result.getOverview().get("utilizationRate"));
         assertNull(result.getRoomUtilization().get(0).get("utilizationRate"));
+    }
+
+    @Test
+    void overlapAddsOnlyTheNewPartAndContainedIntervalsDoNotMoveTheEndBack() {
+        Booking early = completed(first, 9, 0, 60);
+        Booking contained = completed(first, 9, 10, 10);
+        Booking late = completed(first, 9, 45, 45);
+
+        AdminStatisticsVO pair = calculate(date.atTime(19, 0), List.of(early, late));
+        AdminStatisticsVO nested = calculate(date.atTime(19, 0), List.of(early, contained, late));
+
+        assertEquals(90.0, pair.getOverview().get("usedMinutes"));
+        assertEquals(90.0, nested.getOverview().get("usedMinutes"));
+        assertEquals(7.5, pair.getRoomUtilization().get(0).get("utilizationRate"));
+    }
+
+    @Test
+    void disabledSeatContributesNeitherUsageNorCapacity() {
+        second.setStatus("DISABLED");
+        Booking active = completed(first, 9, 0, 60);
+        Booking disabled = completed(second, 11, 0, 150);
+
+        AdminStatisticsVO result = calculate(date.atTime(18, 0), List.of(active, disabled));
+
+        Map<String, Object> row = result.getRoomUtilization().get(0);
+        assertEquals(2, row.get("bookingCount"));
+        assertEquals(1, row.get("seatCount"));
+        assertEquals(60.0, row.get("usedMinutes"));
+        assertEquals(600.0, row.get("openMinutes"));
+        assertEquals(10.0, result.getOverview().get("utilizationRate"));
+    }
+
+    @Test
+    void clipToOpeningHoursAndIgnoreNonPositiveIntervals() {
+        Booking beforeOpen = completed(first, 7, 30, 60);
+        Booking invalid = completed(first, 12, 0, -10);
+        Booking afterClose = completed(second, 17, 0, 120);
+        Booking atClose = completed(second, 18, 0, 20);
+
+        AdminStatisticsVO result = calculate(date.atTime(21, 0), List.of(beforeOpen, invalid, afterClose, atClose));
+
+        assertEquals(90.0, result.getOverview().get("usedMinutes"));
+        assertEquals(1200.0, result.getOverview().get("openMinutes"));
+    }
+
+    @Test
+    void withoutCheckOutStopAtBookingEndOrNowAndRestartForAnotherSeat() {
+        Booking expired = booking(first, date.atTime(8, 0), "CHECKED_IN");
+        expired.setCheckInTime(date.atTime(8, 15));
+        Booking ongoing = booking(second, date.atTime(10, 0), "CHECKED_IN");
+        ongoing.setCheckInTime(date.atTime(9, 50));
+
+        AdminStatisticsVO result = calculate(date.atTime(12, 0), List.of(expired, ongoing));
+
+        // 第一座 08:15–11:00，第二座 09:50–12:00，两个座位可以同时使用。
+        assertEquals(295.0, result.getOverview().get("usedMinutes"));
+        assertEquals(480.0, result.getOverview().get("openMinutes"));
+        assertEquals(100.0, result.getOverview().get("checkInRate"));
+    }
+
+    @Test
+    void combineMinutesAcrossRoomsAndExcludeClosedRoom() {
+        Room small = room(2L);
+        small.setOpenTime(LocalTime.of(13, 0));
+        Room closed = room(3L);
+        closed.setStatus("CLOSED");
+        Seat third = seat(3L, small);
+        Seat fourth = seat(4L, closed);
+        StatisticsReport report = new StatisticsReport(date.atStartOfDay(), date.atTime(20, 0),
+                List.of(room, small, closed), List.of(first, second, third, fourth));
+        List<Booking> bookings = List.of(completed(third, 13, 0, 150), completed(fourth, 8, 0, 60));
+
+        report.countBookings(bookings, 15);
+        report.calculateUsage(bookings);
+        AdminStatisticsVO result = report.buildCharts(0);
+
+        assertEquals(0.0, result.getRoomUtilization().get(0).get("utilizationRate"));
+        assertEquals(50.0, result.getRoomUtilization().get(1).get("utilizationRate"));
+        assertNull(result.getRoomUtilization().get(2).get("utilizationRate"));
+        assertEquals(1500.0, result.getOverview().get("openMinutes"));
+        assertEquals(10.0, result.getOverview().get("utilizationRate"));
     }
 }
