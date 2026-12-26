@@ -1,0 +1,76 @@
+package com.studyspace;
+
+import com.studyspace.vo.RecommendedSeatVO;
+import com.studyspace.entity.Booking;
+import com.studyspace.entity.Seat;
+import com.studyspace.entity.Room;
+import com.studyspace.mapper.*;
+import com.studyspace.service.BookingRules;
+import com.studyspace.service.impl.RoomServiceImpl;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import static org.mockito.Mockito.*;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class OriginalRecommendationTest {
+    private final RoomMapper rooms = mock(RoomMapper.class);
+    private final SeatMapper seats = mock(SeatMapper.class);
+    private final BookingMapper bookings = mock(BookingMapper.class);
+    private final RoomServiceImpl roomService = new RoomServiceImpl(rooms, seats, bookings,
+            new BookingRules(bookings, 7, 60, 240, 3, 15));
+
+    @Test
+    void captureOriginal() throws Exception {
+        List<String> positions = new ArrayList<>(List.of("seat,row,col,type,position"));
+        Room room = new Room();
+        room.setOpenTime(LocalTime.of(8, 0));
+        room.setCloseTime(LocalTime.of(22, 0));
+        room.setStatus("OPEN");
+        when(rooms.selectById(1L)).thenReturn(room);
+        List<Seat> layout = new ArrayList<>();
+        double maxDistance = Math.hypot(2.5, 4.5);
+        for (int i = 0; i < 60; i++) {
+            int row = i / 10 + 1;
+            int col = i % 10 + 1;
+            String type = col <= 2 ? "WINDOW" : col >= 9 ? "POWER" : "NORMAL";
+            String number = String.format("%c%02d", 'A' + row - 1, col);
+            Seat seat = new Seat();
+            seat.setId(i + 1L);
+            seat.setRowNo(row);
+            seat.setColNo(col);
+            seat.setSeatNo(number);
+            seat.setSeatType(type);
+            layout.add(seat);
+            double position = 40.0 * (1.0 - Math.hypot(row - 3.5, col - 5.5) / maxDistance);
+            positions.add(number + "," + row + "," + col + "," + type + "," + position);
+        }
+        List<String> results = new ArrayList<>(List.of("windowHistory,rank,seat,score"));
+        when(seats.selectList(any())).thenReturn(layout);
+        when(seats.selectById(1L)).thenReturn(layout.get(0));
+        capture(results, 0);
+        Booking history = new Booking();
+        history.setSeatId(1L);
+        when(bookings.selectList(any())).thenReturn(List.of(history));
+        capture(results, 1);
+
+        assertEquals(11, results.size());
+        Files.createDirectories(Path.of("experiment/baseline"));
+        Files.writeString(Path.of("experiment/baseline/positions.csv"), String.join("\n", positions) + "\n");
+        Files.writeString(Path.of("experiment/baseline/original.csv"), String.join("\n", results) + "\n");
+    }
+
+    private void capture(List<String> results, int history) {
+        List<RecommendedSeatVO> seats = roomService.recommendSeats(1L, LocalDate.now().plusDays(1), "14:00", "16:00", 5, 1L);
+        int rank = 0;
+        for (RecommendedSeatVO seat : seats) {
+            results.add(history + "," + ++rank + "," + seat.getSeatNo() + "," + seat.getScore());
+        }
+    }
+}
