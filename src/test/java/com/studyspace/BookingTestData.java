@@ -1,6 +1,10 @@
 package com.studyspace;
 
 import com.studyspace.dto.CreateBookingRequest;
+import com.studyspace.constants.NotifyConstants;
+import com.studyspace.enums.NotifyEvent;
+import com.studyspace.mq.BookingNotifyMessage;
+import com.studyspace.service.NotificationService;
 import com.studyspace.entity.Booking;
 import com.studyspace.entity.Room;
 import com.studyspace.entity.Seat;
@@ -13,7 +17,9 @@ import com.studyspace.service.BookingService;
 import com.studyspace.service.RoomService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDate;
@@ -23,6 +29,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+
 abstract class BookingTestData extends DatabaseTest {
     @Autowired protected BookingService bookingService;
     @Autowired protected RoomService roomService;
@@ -31,6 +40,9 @@ abstract class BookingTestData extends DatabaseTest {
     @Autowired protected SeatMapper seatMapper;
     @Autowired protected UserMapper userMapper;
     @Autowired protected JdbcTemplate jdbc;
+    @Autowired protected NotificationService notificationService;
+    @Autowired protected StringRedisTemplate redis;
+    private final List<String> notificationKeys = new ArrayList<>();
 
     protected final String suffix = UUID.randomUUID().toString().substring(0, 12);
     protected final List<Long> userIds = new ArrayList<>();
@@ -103,6 +115,14 @@ abstract class BookingTestData extends DatabaseTest {
         return booking;
     }
 
+    protected BookingNotifyMessage singleMessage(NotifyEvent event) {
+        ArgumentCaptor<BookingNotifyMessage> sent = ArgumentCaptor.forClass(BookingNotifyMessage.class);
+        verify(rabbitTemplate).convertAndSend(eq(NotifyConstants.NOTIFY_EXCHANGE), eq(event.routingKey()), sent.capture());
+        BookingNotifyMessage message = sent.getValue();
+        notificationKeys.add(NotifyConstants.MESSAGE_KEY_PREFIX + message.getMessageId());
+        return message;
+    }
+
     @AfterEach
     void cleanFixture() {
         for (Long id : userIds) {
@@ -113,5 +133,6 @@ abstract class BookingTestData extends DatabaseTest {
         }
         jdbc.update("DELETE FROM seat WHERE room_id = ?", roomId);
         jdbc.update("DELETE FROM room WHERE id = ?", roomId);
+        if (!notificationKeys.isEmpty()) redis.delete(notificationKeys);
     }
 }

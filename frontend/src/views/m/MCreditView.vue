@@ -88,12 +88,14 @@
 </template>
 
 <script setup>
+import { useUserStore } from '@/stores/user'
 import { computed, onMounted, ref } from 'vue'
 import MNavBar from '@/components/m/MNavBar.vue'
 import { violationApi } from '@/api'
 import { BOOKING_RULE, VIOLATION_TYPE } from '@/utils/constants'
 import { shortDateTime } from '@/utils/format'
 
+const store = useUserStore()
 const credit = ref(null)
 const records = ref([])
 
@@ -105,10 +107,10 @@ onMounted(load)
 async function load() {
   try {
     const [creditRes, listRes] = await Promise.all([
-      violationApi.myCredit(),
+      store.fetchCredit(),
       violationApi.myList({ page: 1, size: 20 })
     ])
-    credit.value = creditRes.data
+    credit.value = creditRes
     records.value = listRes.data.list || []
   } catch (e) {
     credit.value = null

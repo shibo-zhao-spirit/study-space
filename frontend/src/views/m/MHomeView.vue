@@ -123,7 +123,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ArrowRight, Clock, Search, WarningFilled } from '@element-plus/icons-vue'
-import { bookingApi, roomApi, violationApi } from '@/api'
+import { bookingApi, roomApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 import { BOOKING_STATUS, ROOM_STATUS, SEAT_STATUS, SEAT_STATUS_ORDER } from '@/utils/constants'
 import { shortDateTime, weekday } from '@/utils/format'
@@ -206,8 +206,7 @@ async function loadActiveBookings() {
 
 async function loadCredit() {
   try {
-    const res = await violationApi.myCredit()
-    credit.value = res.data
+    credit.value = await store.fetchCredit()
   } catch (e) {
     credit.value = null
   }

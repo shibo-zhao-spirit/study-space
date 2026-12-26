@@ -1,6 +1,7 @@
 package com.studyspace.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.studyspace.common.BusinessException;
 import com.studyspace.common.ResultCode;
 import com.studyspace.constants.UserConstants;
@@ -12,6 +13,7 @@ import com.studyspace.entity.User;
 import com.studyspace.mapper.UserMapper;
 import com.studyspace.security.JwtUtil;
 import com.studyspace.security.LoginSessionStore;
+import com.studyspace.service.CreditService;
 import com.studyspace.service.UserService;
 import com.studyspace.vo.LoginVO;
 import com.studyspace.vo.UserVO;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
 
 /**
  * 用户业务实现
@@ -37,6 +40,7 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final LoginSessionStore loginSessionStore;
+    private final CreditService creditService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -111,7 +115,7 @@ public class UserServiceImpl implements UserService {
         String token = jwtUtil.generateToken(user.getId(), user.getStudentNo(), user.getRole());
         loginSessionStore.save(token, user, Duration.ofSeconds(jwtUtil.getExpiresInSeconds()));
         log.info("登录成功：studentNo={}, userId={}", user.getStudentNo(), user.getId());
-        return new LoginVO(token, "Bearer", jwtUtil.getExpiresInSeconds(), UserVO.from(user));
+        return new LoginVO(token, "Bearer", jwtUtil.getExpiresInSeconds(), creditService.userView(user, LocalDateTime.now()));
     }
 
     @Override
@@ -123,17 +127,20 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserVO getProfile(Long userId) {
-        return UserVO.from(requireUser(userId));
+        return creditService.userView(requireUser(userId), LocalDateTime.now());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public UserVO updateProfile(Long userId, UpdateProfileRequest request) {
         User user = requireUser(userId);
-
-        // 只更新传了值的字段，没传的保持原样（前端可以只提交改动的部分）
+        if (request.getNickname() == null && request.getEmail() == null && request.getPhone() == null) {
+            return creditService.userView(user, LocalDateTime.now());
+        }
+        // 只写本次修改的字段，不能用读到的旧分数覆盖并发发生的扣分或恢复。
+        LambdaUpdateWrapper<User> update = new LambdaUpdateWrapper<User>().eq(User::getId, userId);
         if (request.getNickname() != null) {
-            user.setNickname(request.getNickname().trim());
+            update.set(User::getNickname, request.getNickname().trim());
         }
         if (request.getEmail() != null) {
             String email = request.getEmail().trim();
@@ -145,15 +152,15 @@ public class UserServiceImpl implements UserService {
                     throw new BusinessException(ResultCode.EMAIL_EXISTS);
                 }
             }
-            user.setEmail(StringUtils.hasText(email) ? email : null);
+            update.set(User::getEmail, StringUtils.hasText(email) ? email : null);
         }
         if (request.getPhone() != null) {
             String phone = request.getPhone().trim();
-            user.setPhone(StringUtils.hasText(phone) ? phone : null);
+            update.set(User::getPhone, StringUtils.hasText(phone) ? phone : null);
         }
 
-        userMapper.updateById(user);
-        return UserVO.from(requireUser(userId));
+        userMapper.update(update);
+        return getProfile(userId);
     }
 
     @Override
@@ -169,8 +176,9 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(ResultCode.PARAM_ERROR, "新密码不能与原密码相同");
         }
 
-        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
-        userMapper.updateById(user);
+        userMapper.update(new LambdaUpdateWrapper<User>()
+                .eq(User::getId, userId)
+                .set(User::getPassword, passwordEncoder.encode(request.getNewPassword())));
 
         // 改密后销毁会话：旧令牌立即失效，必须用新密码重新登录（README「改密码后令牌立即失效」）
         loginSessionStore.destroyByUserId(userId);

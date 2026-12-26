@@ -28,6 +28,17 @@ public final class NotifyMessages {
     private NotifyMessages() {
     }
 
+    public static BookingNotifyMessage creditRestored(Long userId, int score, LocalDateTime now) {
+        return BookingNotifyMessage.builder()
+                .messageId(UUID.randomUUID().toString())
+                .event(NotifyEvent.CREDIT_CHANGED.name())
+                .userId(userId)
+                .creditScore(score)
+                .remark("禁约期已满，信用分已恢复")
+                .happenAt(CommonConstants.DATE_TIME_FORMATTER.format(now))
+                .build();
+    }
+
     /** 预约创建成功：带上签到码和签到窗口，学生拿到通知就知道什么时候去、拿什么码 */
     public static BookingNotifyMessage created(Booking booking, Seat seat, Room room,
                                                LocalDateTime windowStart, LocalDateTime windowEnd) {

@@ -18,6 +18,7 @@ import com.studyspace.mapper.RoomMapper;
 import com.studyspace.mapper.SeatMapper;
 import com.studyspace.mapper.UserMapper;
 import com.studyspace.mapper.ViolationMapper;
+import com.studyspace.service.CreditService;
 import com.studyspace.service.ViolationService;
 import com.studyspace.vo.CreditVO;
 import com.studyspace.vo.ViolationVO;
@@ -37,23 +38,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * 违约与信用分业务实现（FR-05-05 / FR-05-06 / FR-05-07）
- *
- * <p>四条贯穿全类的约定：</p>
- * <ol>
- *   <li><b>一份预约单至多一条违约记录</b>：插入前按 bookingId 查重，
- *       定时扫描任务重复跑到同一条预约也不会扣两次分；</li>
- *   <li><b>分数用数据库原子加减</b>：{@code credit_score = GREATEST(0, credit_score - N)}，
- *       避免"先查后改再存"在并发下互相覆盖；</li>
- *   <li><b>撤销是逻辑撤销</b>：{@code revoked = 1} + 条件更新，不删记录、不返两次分；</li>
- *   <li><b>禁约到期自动失效</b>：只写 ban_until，不在读的时候跑"解禁任务"，
- *       时间一过比较一下就自然恢复。</li>
- * </ol>
- *
- * <p>信用分变动没有单独的流水表：每一次变动都由一条违约记录承载，
- * deduct_score 是扣的分、revoked 标记这笔分有没有还回去，两者合起来就是完整的流水。</p>
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -67,6 +51,7 @@ public class ViolationServiceImpl implements ViolationService {
     private final BookingMapper bookingMapper;
     private final SeatMapper seatMapper;
     private final RoomMapper roomMapper;
+    private final CreditService creditService;
 
     /** 信用分限制线，低于它不能预约（与预约模块读同一份配置） */
     @Value("${booking.credit-limit:60}")
@@ -148,12 +133,14 @@ public class ViolationServiceImpl implements ViolationService {
 
     @Override
     public CreditVO myCredit(Long userId) {
-        User user = requireUser(userId);
         LocalDateTime now = LocalDateTime.now();
+        creditService.recoverIfExpired(userId, now);
+        User user = requireUser(userId);
         int score = creditOf(user);
         LocalDateTime banUntil = user.getBanUntil();
         boolean banned = banUntil != null && banUntil.isAfter(now);
-        boolean canBook = score >= creditLimit && !banned;
+        boolean disabled = user.getStatus() != UserConstants.STATUS_NORMAL;
+        boolean canBook = !disabled && score >= creditLimit && !banned;
 
         // 最近 N 天的违约明细，撤销掉的不算：撤销意味着这次违约不成立，不该再挂在学生名下
         LocalDateTime since = now.minusDays(recentDays);
@@ -180,7 +167,7 @@ public class ViolationServiceImpl implements ViolationService {
         vo.setBanUntil(banUntil == null ? null : format(banUntil));
         vo.setRecentViolationCount(recentCount);
         vo.setRecentViolations(assemble(recent));
-        vo.setMessage(creditMessage(score, banned, banUntil, recentCount));
+        vo.setMessage(disabled ? ResultCode.ACCOUNT_DISABLED.getMessage() : creditMessage(score, banned, banUntil, recentCount));
         return vo;
     }
 
@@ -262,6 +249,7 @@ public class ViolationServiceImpl implements ViolationService {
         // 返还信用分：撤销意味着这次违约不成立，扣掉的分要还回去（上限 100）
         int points = violation.getDeductScore() == null ? 0 : violation.getDeductScore();
         if (points > 0) {
+            creditService.recoverIfExpired(violation.getUserId(), LocalDateTime.now());
             userMapper.increaseCredit(violation.getUserId(), points, UserConstants.DEFAULT_CREDIT_SCORE);
             User after = userMapper.selectById(violation.getUserId());
             // 分数回到限制线以上，禁约也就没有依据了，顺手解除
@@ -342,6 +330,7 @@ public class ViolationServiceImpl implements ViolationService {
      * 读到的分数是本事务刚改过的值，不会有并发覆盖问题。</p>
      */
     private void applyDeduct(Long userId, int points) {
+        creditService.recoverIfExpired(userId, LocalDateTime.now());
         userMapper.decreaseCredit(userId, points);
         User after = userMapper.selectById(userId);
         if (after == null || creditOf(after) >= creditLimit) {

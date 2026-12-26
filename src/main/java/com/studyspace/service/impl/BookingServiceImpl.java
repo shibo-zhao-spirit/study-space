@@ -5,13 +5,10 @@ import com.studyspace.common.BusinessException;
 import com.studyspace.common.ResultCode;
 import com.studyspace.constants.BookingConstants;
 import com.studyspace.constants.CommonConstants;
-import com.studyspace.constants.RoomConstants;
 import com.studyspace.constants.UserConstants;
 import com.studyspace.vo.BookingVO;
-import com.studyspace.vo.CheckInCodeVO;
 import com.studyspace.dto.CreateBookingRequest;
 import com.studyspace.dto.PageResult;
-import com.studyspace.dto.SeatOccupancy;
 import com.studyspace.entity.Booking;
 import com.studyspace.entity.Room;
 import com.studyspace.entity.Seat;
@@ -24,7 +21,7 @@ import com.studyspace.mapper.SeatMapper;
 import com.studyspace.mapper.UserMapper;
 import com.studyspace.mq.NotifyMessages;
 import com.studyspace.mq.NotifyProducer;
-import com.studyspace.service.BookingRules;
+import com.studyspace.service.CreditService;
 import com.studyspace.service.BookingService;
 import com.studyspace.service.ViolationService;
 import lombok.RequiredArgsConstructor;
@@ -39,20 +36,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
-/**
- * 预约业务实现（F-09 ~ F-13）
- *
- * <p>整个模块只有三条铁律：</p>
- * <ol>
- *   <li><b>冲突判断</b>：新开始 &lt; 旧结束 且 新结束 &gt; 旧开始，全程只认 booking 表；</li>
- *   <li><b>并发安全</b>：创建预约的第一条 SQL 就锁座位行（FOR UPDATE），查冲突和插入在同一个事务里；</li>
- *   <li><b>状态不乱跳</b>：所有状态变更前都过一遍 BookingStatus.canTransitTo，
- *       并且 UPDATE 语句带上 "AND status = 原状态"，并发下只有一个人能改成功。</li>
- * </ol>
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -67,7 +52,9 @@ public class BookingServiceImpl implements BookingService {
     /** 预约成功 / 取消都要给学生发一条站内通知，由它投递到 MQ */
     private final NotifyProducer notifyProducer;
 
-    private final BookingRules bookingRules;
+    private final CreditService creditService;
+    private final BookingCreationService bookingCreation;
+
     /** 开始前多少分钟以内取消算违约 */
     @Value("${booking.cancel-free-minutes:15}")
     private int cancelFreeMinutes;
@@ -77,83 +64,16 @@ public class BookingServiceImpl implements BookingService {
     /** 签到窗口：开始后多少分钟截止签到 */
     @Value("${booking.check-in-late-minutes:15}")
     private int checkInLateMinutes;
-    /** 信用分限制线，低于它不能预约 */
-    @Value("${booking.credit-limit:60}")
-    private int creditLimit;
-
-    // ------------------------------------------------------------------
-    // 创建预约（A-14）
-    // ------------------------------------------------------------------
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public BookingVO create(Long userId, CreateBookingRequest request) {
-        LocalDateTime start = request.getStartTime();
-        LocalDateTime end = request.getEndTime();
-        if (request.getSeatId() == null || start == null || end == null) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "座位和预约起止时间不能为空");
+        if (userId == null || request == null || request.getSeatId() == null
+                || request.getStartTime() == null || request.getEndTime() == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "用户、座位和预约起止时间不能为空");
         }
-
-        // 第 1 条 SQL 就锁座位：同一个座位的第二个请求会在这一行排队，
-        // 等第一个人提交后才继续往下走，下面查冲突一定能看到刚插入的那条预约。
-        Seat seat = seatMapper.selectByIdForUpdate(request.getSeatId());
-        if (seat == null) {
-            throw new BusinessException(ResultCode.SEAT_NOT_FOUND);
-        }
-        if (RoomConstants.SEAT_STATUS_DISABLED.equals(seat.getStatus())) {
-            throw new BusinessException(ResultCode.SEAT_DISABLED);
-        }
-
-        Room room = roomMapper.selectById(seat.getRoomId());
-        if (room == null) {
-            throw new BusinessException(ResultCode.ROOM_NOT_FOUND);
-        }
-        LocalDateTime now = LocalDateTime.now();
-        bookingRules.checkBookingTime(room, start, end, now);
-
-        User user = userMapper.selectById(userId);
-        if (user == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
-        }
-        checkCanBook(user, now);
-
-        bookingRules.checkDailyLimit(userId, start.toLocalDate());
-        checkConflicts(userId, seat.getId(), room, start, end);
-        return saveBooking(userId, seat, room, start, end);
-    }
-
-    private void checkConflicts(Long userId, Long seatId, Room room, LocalDateTime start, LocalDateTime end) {
-        if (bookingMapper.countSeatOverlap(seatId, start, end) > 0) {
-            throw new BusinessException(ResultCode.SEAT_ALREADY_BOOKED,
-                    "该座位 " + fmt(start) + " - " + fmt(end) + " 已被预约。" + freeSeatHint(room, start, end));
-        }
-        if (bookingMapper.countUserOverlap(userId, start, end) > 0) {
-            throw new BusinessException(ResultCode.BOOKING_TIME_CONFLICT);
-        }
-    }
-
-    private BookingVO saveBooking(Long userId, Seat seat, Room room, LocalDateTime start, LocalDateTime end) {
-        Booking booking = new Booking();
-        booking.setBookingNo(nextBookingNo());
-        booking.setUserId(userId);
-        booking.setSeatId(seat.getId());
-        booking.setStartTime(start);
-        booking.setEndTime(end);
-        booking.setStatus(BookingStatus.PENDING_CHECKIN.name());
-        booking.setCheckInCode(randomCheckInCode());
-        bookingMapper.insert(booking);
-
-        log.info("预约成功：bookingNo={}, userId={}, seatId={}, {} - {}",
-                booking.getBookingNo(), userId, seat.getId(), fmt(start), fmt(end));
-
-        // 预约成功通知：publishAfterCommit 只是把消息"挂"在事务上，等事务提交才真正投递。
-        // 如果后面任何一步失败导致回滚，这条通知不会发出去；
-        // 如果 RabbitMQ 正好挂了，这里也只会记日志，不会把已经成功的预约变成失败。
-        notifyProducer.publishAfterCommit(NotifyMessages.created(
-                booking, seat, room,
-                start.minusMinutes(checkInEarlyMinutes),
-                start.plusMinutes(checkInLateMinutes)));
-
+        // 先单独提交信用恢复。后续即使座位已被抢走，解禁和恢复通知也会保留。
+        creditService.recoverIfExpired(userId, LocalDateTime.now());
+        Booking booking = bookingCreation.create(userId, request);
         return assemble(List.of(booking), userId, false).get(0);
     }
 
@@ -256,22 +176,6 @@ public class BookingServiceImpl implements BookingService {
         return booking;
     }
 
-    /** 信用分 / 禁用 / 禁约期校验 */
-    private void checkCanBook(User user, LocalDateTime now) {
-        if (user.getStatus() != null && user.getStatus() != UserConstants.STATUS_NORMAL) {
-            throw new BusinessException(ResultCode.ACCOUNT_DISABLED);
-        }
-        int score = creditOf(user);
-        if (user.getBanUntil() != null && user.getBanUntil().isAfter(now)) {
-            throw new BusinessException(ResultCode.CREDIT_NOT_ENOUGH,
-                    "信用分 " + score + " 分，处于限制预约期，将于 " + fmt(user.getBanUntil()) + " 自动恢复");
-        }
-        if (score < creditLimit) {
-            throw new BusinessException(ResultCode.CREDIT_NOT_ENOUGH,
-                    "信用分 " + score + " 分，低于 " + creditLimit + " 分，暂时不能预约");
-        }
-    }
-
     /** 状态流转统一入口：先查枚举规则，再让 UPDATE 语句带原状态兜底 */
     private void assertCanTransit(Booking booking, BookingStatus target, String action) {
         BookingStatus current = BookingStatus.of(booking.getStatus());
@@ -343,41 +247,6 @@ public class BookingServiceImpl implements BookingService {
         if (!owner && !admin) {
             vo.setCheckInCode(null);
         }
-    }
-
-    /**
-     * 座位冲突时给一句"换哪个座位"的提示（需求第 3 章第 4 步）
-     * <p>最多列 3 个同房间、同时段空闲的座位号；一个都没有就提醒换时间。</p>
-     */
-    private String freeSeatHint(Room room, LocalDateTime start, LocalDateTime end) {
-        List<Seat> seats = seatMapper.selectList(new LambdaQueryWrapper<Seat>()
-                .eq(Seat::getRoomId, room.getId())
-                .ne(Seat::getStatus, RoomConstants.SEAT_STATUS_DISABLED)
-                .orderByAsc(Seat::getRowNo)
-                .orderByAsc(Seat::getColNo));
-        Set<Long> occupied = bookingMapper.selectOccupancy(room.getId(), start, end).stream()
-                .map(SeatOccupancy::getSeatId)
-                .collect(Collectors.toSet());
-        String free = seats.stream()
-                .filter(seat -> !occupied.contains(seat.getId()))
-                .limit(3)
-                .map(Seat::getSeatNo)
-                .collect(Collectors.joining("、"));
-        return free.isEmpty() ? "该时段本自习室已无空位，请换个时间" : "同房间还有空位：" + free + "，可以换一个";
-    }
-
-    /**
-     * 预约编号：BK + 秒级时间戳 + 2 位随机数
-     * <p>不用"当天第几单"的序号，是因为两个不同座位同时下单时都会算到同一个序号，
-     * 撞了唯一索引就只能让用户重试；时间戳 + 随机数在实际并发量下不会重复。</p>
-     */
-    private String nextBookingNo() {
-        return BookingConstants.BOOKING_NO_PREFIX + BookingConstants.BOOKING_NO_TIME_FORMATTER.format(LocalDateTime.now())
-                + String.format("%02d", ThreadLocalRandom.current().nextInt(100));
-    }
-
-    private String randomCheckInCode() {
-        return String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
     }
 
     private int creditOf(User user) {

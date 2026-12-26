@@ -142,12 +142,14 @@
 </template>
 
 <script setup>
+import { useUserStore } from '@/stores/user'
 import { computed, onMounted, ref } from 'vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { violationApi } from '@/api'
 import { VIOLATION_TYPE } from '@/utils/constants'
 import { shortDateTime } from '@/utils/format'
 
+const store = useUserStore()
 const credit = ref(null)
 const loading = ref(false)
 
@@ -185,8 +187,7 @@ onMounted(async () => {
 async function loadCredit() {
   loading.value = true
   try {
-    const res = await violationApi.myCredit()
-    credit.value = res.data
+    credit.value = await store.fetchCredit()
   } catch (e) {
     credit.value = null
   } finally {

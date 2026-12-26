@@ -18,6 +18,14 @@ import java.time.LocalDateTime;
  */
 public interface UserMapper extends BaseMapper<User> {
 
+    @Update("""
+            UPDATE `user` SET credit_score = #{limit}, ban_until = NULL, update_time = NOW()
+            WHERE id = #{userId} AND credit_score < #{limit}
+              AND ban_until IS NOT NULL AND ban_until <= #{now}
+            """)
+    int recoverExpiredCredit(@Param("userId") Long userId, @Param("limit") int limit,
+                             @Param("now") LocalDateTime now);
+
     /**
      * 扣信用分
      * <p>GREATEST(0, ...) 保证最低扣到 0 分，不会出现负分</p>

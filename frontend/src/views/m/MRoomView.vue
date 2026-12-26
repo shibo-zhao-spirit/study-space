@@ -217,6 +217,7 @@
 </template>
 
 <script setup>
+import { useUserStore } from '@/stores/user'
 import { computed, nextTick, onMounted, reactive, ref, toRefs } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { bookingDates, shortTime } from '@/utils/bookingTime'
@@ -225,7 +226,7 @@ import { Clock, Refresh, Select, WarningFilled } from '@element-plus/icons-vue'
 import MNavBar from '@/components/m/MNavBar.vue'
 import MSheet from '@/components/m/MSheet.vue'
 import MSeatGrid from '@/components/m/MSeatGrid.vue'
-import { bookingApi, roomApi, violationApi } from '@/api'
+import { bookingApi, roomApi } from '@/api'
 import { BOOKING_RULE, ROOM_STATUS, SEAT_STATUS, SEAT_STATUS_ORDER, SEAT_TYPE } from '@/utils/constants'
 import { dayLabel, durationText, timeRange } from '@/utils/format'
 
@@ -235,6 +236,7 @@ const router = useRouter()
 const roomId = computed(() => Number(route.params.id))
 const room = ref(null)
 const layout = ref({ rowCount: 0, colCount: 0, seats: [] })
+const store = useUserStore()
 const credit = ref(null)
 
 const dateOptions = bookingDates()
@@ -286,11 +288,11 @@ async function load() {
     const [roomRes, seatRes, creditRes] = await Promise.all([
       roomApi.detail(roomId.value),
       roomApi.seats(roomId.value),
-      violationApi.myCredit().catch(() => null)
+      store.fetchCredit().catch(() => null)
     ])
     room.value = roomRes.data
     layout.value = seatRes.data
-    credit.value = creditRes?.data || null
+    credit.value = creditRes
     loadFreeSeats()
   } catch (e) {
     router.replace('/m/home')

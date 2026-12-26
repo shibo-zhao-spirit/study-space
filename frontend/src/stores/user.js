@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { authApi, notificationApi, userApi } from '@/api'
+import { authApi, notificationApi, userApi, violationApi } from '@/api'
 import { getToken, setToken } from '@/api/request'
 
 const USER_KEY = 'study-space-user'
@@ -69,6 +69,14 @@ export const useUserStore = defineStore('user', {
       const res = await userApi.me()
       this.setUser(res.data)
       return res.data
+    },
+
+    async fetchCredit() {
+      const { data } = await violationApi.myCredit()
+      if (this.user) {
+        this.setUser({ ...this.user, creditScore: data.creditScore, banUntil: data.banUntil })
+      }
+      return data
     },
 
     async refreshUnread() {

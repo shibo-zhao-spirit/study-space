@@ -51,7 +51,7 @@
         type="error"
         :closable="false"
         show-icon
-        title="你的信用分不足，暂时不能预约"
+        title="暂时不能预约"
         :description="credit.message"
       />
 
@@ -235,7 +235,7 @@ import { bookingDates, shortTime } from '@/utils/bookingTime'
 import { querySeats } from '@/api/seatQuery'
 import SeatGrid from '@/components/SeatGrid.vue'
 import EmptyState from '@/components/EmptyState.vue'
-import { bookingApi, roomApi, violationApi } from '@/api'
+import { bookingApi, roomApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 import { BOOKING_RULE, ROOM_STATUS, SEAT_TYPE } from '@/utils/constants'
 import { durationText, timeRange, weekday } from '@/utils/format'
@@ -300,11 +300,11 @@ async function loadRoom() {
     const [roomRes, seatRes, creditRes] = await Promise.all([
       roomApi.detail(roomId.value),
       roomApi.seats(roomId.value),
-      violationApi.myCredit().catch(() => null)
+      store.fetchCredit().catch(() => null)
     ])
     room.value = roomRes.data
     layout.value = seatRes.data
-    credit.value = creditRes?.data || null
+    credit.value = creditRes
     loadFreeSeats()
   } catch (e) {
     // 拦截器已提示，返回列表避免停在空白页
