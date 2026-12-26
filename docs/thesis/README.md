@@ -11,6 +11,8 @@
 | 第 5 章 模拟实验 | [调权表](weights.csv) · [独立评价均值及样本标准差](evaluation.csv) | CSV 可直接编辑。下方 5 张 SVG 含可编辑文字和柱形 |
 | 第 5 章 后台统计 | [固定输入测试](../../src/test/java/com/studyspace/service/impl/StatisticsReportTest.java) | 独立列示实际使用率算例 |
 
+[答辩口述稿与五分钟演示](defense.md)收录 17 题，附源码、测试与现场操作顺序。
+
 ## 表 5-1　推荐分数核算
 
 明天 14:00–16:00，三座对比室。张三仅有 1 次靠窗历史，新同学零历史。两个账号的推荐顺序均通过真实接口核对。

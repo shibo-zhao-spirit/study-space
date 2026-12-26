@@ -209,7 +209,7 @@ INSERT INTO `booking` (`id`, `booking_no`, `user_id`, `seat_id`, `start_time`, `
     TIMESTAMP(@today - INTERVAL 1 DAY, '14:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '16:00:00'),
     'NO_SHOW', '3095', NULL, NULL, NULL,
     TIMESTAMP(@today - INTERVAL 2 DAY, '21:40:00')),
--- 张三可以另约 A01，或者直接使用 A02 的窗口内订单。李四在另一间房使用中。
+-- 新同学可以预约 A01，张三可直接使用 A02 的窗口内订单。李四在另一间房使用中。
 (3, 'BK-3', 2, 302, @slot, @slot + INTERVAL 60 MINUTE,
     'PENDING_CHECKIN', '4471', NULL, NULL, NULL, @clock - INTERVAL 1 MINUTE),
 (4, 'BK-4', 3, 401, @using_start, @using_start + INTERVAL 60 MINUTE,
