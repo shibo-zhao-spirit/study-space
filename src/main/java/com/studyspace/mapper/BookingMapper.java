@@ -21,6 +21,9 @@ import java.util.List;
  */
 public interface BookingMapper extends BaseMapper<Booking> {
 
+    @Update("UPDATE booking SET booking_no = #{bookingNo} WHERE id = #{id}")
+    int updateBookingNo(@Param("id") Long id, @Param("bookingNo") String bookingNo);
+
     /**
      * 查某自习室在指定时段被有效预约占用的座位
      * <p>只算"待签到"和"使用中"两种状态，已完成 / 已取消 / 违约都不占座</p>

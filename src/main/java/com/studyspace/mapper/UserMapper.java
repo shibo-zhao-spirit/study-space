@@ -3,6 +3,7 @@ package com.studyspace.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.studyspace.entity.User;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
@@ -17,6 +18,9 @@ import java.time.LocalDateTime;
  * 按"一个 Mapper 管一张表"的分法不该跨表写 SQL。</p>
  */
 public interface UserMapper extends BaseMapper<User> {
+
+    @Select("SELECT * FROM `user` WHERE id = #{id} FOR UPDATE")
+    User selectByIdForUpdate(@Param("id") Long id);
 
     @Update("""
             UPDATE `user` SET credit_score = #{limit}, ban_until = NULL, update_time = NOW()

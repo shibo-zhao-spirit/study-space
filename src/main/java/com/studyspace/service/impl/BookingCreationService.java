@@ -58,12 +58,17 @@ public class BookingCreationService {
     public Booking create(Long userId, CreateBookingRequest request) {
         LocalDateTime start = request.getStartTime();
         LocalDateTime end = request.getEndTime();
-        // 第 1 条 SQL 就锁座位：同一个座位的第二个请求会在这一行排队，
-        // 等第一个人提交后才继续往下走，下面查冲突一定能看到刚插入的那条预约。
+        // 普通查询会固定可重复读的快照，等座位和学生都锁好再查，才能看到排队期间提交的预约。
         Seat seat = seatMapper.selectByIdForUpdate(request.getSeatId());
         if (seat == null) {
             throw new BusinessException(ResultCode.SEAT_NOT_FOUND);
         }
+        User user = userMapper.selectByIdForUpdate(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        checkCanBook(user, now);
         if (RoomConstants.SEAT_STATUS_DISABLED.equals(seat.getStatus())) {
             throw new BusinessException(ResultCode.SEAT_DISABLED);
         }
@@ -72,15 +77,7 @@ public class BookingCreationService {
         if (room == null) {
             throw new BusinessException(ResultCode.ROOM_NOT_FOUND);
         }
-        LocalDateTime now = LocalDateTime.now();
         bookingRules.checkBookingTime(room, start, end, now);
-
-        User user = userMapper.selectById(userId);
-        if (user == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
-        }
-        checkCanBook(user, now);
-
         bookingRules.checkDailyLimit(userId, start.toLocalDate());
         checkConflicts(userId, seat.getId(), room, start, end);
         return saveBooking(userId, seat, room, start, end);
@@ -98,21 +95,27 @@ public class BookingCreationService {
 
     private Booking saveBooking(Long userId, Seat seat, Room room, LocalDateTime start, LocalDateTime end) {
         Booking booking = new Booking();
-        booking.setBookingNo(nextBookingNo());
+        // 插入前还没有自增主键。学生行已锁定，同一学生的两笔订单不会同时使用这个临时号。
+        booking.setBookingNo("TMP-" + userId);
         booking.setUserId(userId);
         booking.setSeatId(seat.getId());
         booking.setStartTime(start);
         booking.setEndTime(end);
         booking.setStatus(BookingStatus.PENDING_CHECKIN.name());
         booking.setCheckInCode(randomCheckInCode());
-        bookingMapper.insert(booking);
+        if (bookingMapper.insert(booking) != 1 || booking.getId() == null) {
+            throw new BusinessException(ResultCode.SERVER_ERROR, "未取得预约主键，本次预约已撤回");
+        }
+        String bookingNo = BookingConstants.BOOKING_NO_PREFIX + booking.getId();
+        if (bookingMapper.updateBookingNo(booking.getId(), bookingNo) != 1) {
+            throw new BusinessException(ResultCode.SERVER_ERROR, "预约编号保存失败，本次预约已撤回");
+        }
+        booking.setBookingNo(bookingNo);
 
         log.info("预约成功：bookingNo={}, userId={}, seatId={}, {} - {}",
                 booking.getBookingNo(), userId, seat.getId(), fmt(start), fmt(end));
 
-        // 预约成功通知：publishAfterCommit 只是把消息"挂"在事务上，等事务提交才真正投递。
-        // 如果后面任何一步失败导致回滚，这条通知不会发出去；
-        // 如果 RabbitMQ 正好挂了，这里也只会记日志，不会把已经成功的预约变成失败。
+        // 事务回滚时不能发送预约成功通知。
         notifyProducer.publishAfterCommit(NotifyMessages.created(
                 booking, seat, room,
                 start.minusMinutes(checkInEarlyMinutes),
@@ -156,16 +159,6 @@ public class BookingCreationService {
                 .map(Seat::getSeatNo)
                 .collect(Collectors.joining("、"));
         return free.isEmpty() ? "该时段本自习室已无空位，请换个时间" : "同房间还有空位：" + free + "，可以换一个";
-    }
-
-    /**
-     * 预约编号：BK + 秒级时间戳 + 2 位随机数
-     * <p>不用"当天第几单"的序号，是因为两个不同座位同时下单时都会算到同一个序号，
-     * 撞了唯一索引就只能让用户重试；时间戳 + 随机数在实际并发量下不会重复。</p>
-     */
-    private String nextBookingNo() {
-        return BookingConstants.BOOKING_NO_PREFIX + BookingConstants.BOOKING_NO_TIME_FORMATTER.format(LocalDateTime.now())
-                + String.format("%02d", ThreadLocalRandom.current().nextInt(100));
     }
 
     private String randomCheckInCode() {

@@ -72,7 +72,7 @@
 - 冲突判定全程以 `booking` 表为准，座位表的状态只用于页面展示
 - 分页查询我的预约，支持按状态筛选
 - 取消预约：开始前 15 分钟以外免费取消；以内取消扣 10 分；管理员代取消不扣分
-- 预约单编号形如 `BK20261125093015`，同时生成 4 位随机签到码
+- 新预约使用 `BK-自增主键` 作为编号，保留旧编号。4 位随机签到码单独生成
 
 ### 签到与签退
 
@@ -201,22 +201,24 @@ src/main/java/com/studyspace
 
 配合 `idx_seat_time (seat_id, start_time, end_time)` 索引，查询只扫目标座位的时间区间。
 
-### 2. 并发抢座：先锁行，再判冲突
+### 2. 并发预约与编号
 
-查与插之间存在时间窗口，两个人可能都查到"没人订"然后都插入。解法是把座位行锁住：
+先在独立事务内处理信用到期，再进入下单事务。下单先锁座位，再锁学生。两把锁都拿到之后才读取当前时间、查询自习室和复核次数、时段及冲突。MySQL 可重复读会沿用首次普通查询看到的数据，过早查询会漏掉排队期间刚提交的预约。
 
 ```sql
-BEGIN;
-SELECT * FROM `seat` WHERE id = ? AND deleted = 0 FOR UPDATE;   -- 锁住座位行
-SELECT COUNT(*) FROM `booking`                                   -- 再判有没有重叠
- WHERE seat_id = ? AND status IN ('PENDING_CHECKIN','CHECKED_IN')
-   AND start_time < ?  -- 新结束时间
-   AND end_time   > ?; -- 新开始时间
-INSERT INTO `booking` (...) VALUES (...);                        -- 为 0 才插入
-COMMIT;                                                          -- 提交后锁释放
+SELECT * FROM seat WHERE id = ? AND deleted = 0 FOR UPDATE;
+SELECT * FROM `user` WHERE id = ? FOR UPDATE;
 ```
 
-第二个请求会阻塞在 `FOR UPDATE`，等第一个人提交后再查，查到的是"已被预约"，直接返回冲突。不需要分布式锁，也不需要额外引入缓存做互斥。
+座位锁让同座请求排队，用户锁让同一学生预约不同座位时也按顺序检查。不同学生预约不同座位仍能并行。
+
+首次切换编号前，在目标库核对下面的查询结果为空，历史数据保持原样。
+
+```sql
+SELECT id, booking_no FROM booking WHERE booking_no LIKE 'TMP-%' OR booking_no LIKE 'BK-%';
+```
+
+`booking_no` 非空且唯一。持有用户锁时先以 `TMP-用户ID` 插入，取得自增主键后在同一事务内按主键改为 `BK-预约ID`。任一步失败都回滚，提交后才发送成功通知。
 
 ### 3. 状态机：所有跳转只走一个出口
 
@@ -496,7 +498,7 @@ docker compose down -v
 
 ### 并发抢座测试
 
-测试文件：`src/test/java/com/studyspace/ConcurrentBookingTest.java`。测试创建 12 个用户、一个自习室和一个座位，使用线程池与 `CountDownLatch` 同时预约同一座位和时段；断言恰好 1 个请求成功，其余请求冲突，数据库中只有 1 条有效预约。测试数据由测试自行创建，并在结束后清理。
+`ConcurrentBookingTest` 用线程池和 `CountDownLatch` 同时发起请求，核对同座互斥、同人互斥、每日上限、相邻时段接续和 12 个不同座位的编号。另预置正式编号冲突，验证回滚后没有临时编号和成功通知。测试数据按本次创建的用户及房间清理。
 
 测试使用本机 MySQL 的独立库 `study_space_test` 和 Redis 第 15 库。测试替换 RabbitMQ 发送端，关闭队列监听和定时任务，避免影响业务消息。首次运行时，可从已初始化的 `study_space` 复制六张空表。
 
@@ -518,8 +520,6 @@ mvn test
 node --test frontend/test/*.test.js
 npm --prefix frontend run build
 ```
-
-最近一次结果：并发 12，成功 1，失败 11；失败均为 `SEAT_ALREADY_BOOKED(3004)`。测试汇总为 `Tests run: 1, Failures: 0, Errors: 0`。
 
 ### 4. 验证
 

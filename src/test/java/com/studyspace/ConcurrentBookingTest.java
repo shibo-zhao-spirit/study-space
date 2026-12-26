@@ -1,189 +1,179 @@
 package com.studyspace;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.studyspace.common.BusinessException;
 import com.studyspace.common.ResultCode;
-import com.studyspace.dto.CreateBookingRequest;
 import com.studyspace.entity.Booking;
-import com.studyspace.entity.Room;
-import com.studyspace.entity.Seat;
-import com.studyspace.entity.User;
-import com.studyspace.mapper.BookingMapper;
-import com.studyspace.mapper.RoomMapper;
-import com.studyspace.mapper.SeatMapper;
-import com.studyspace.mapper.UserMapper;
-import com.studyspace.service.BookingService;
 import com.studyspace.vo.BookingVO;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DuplicateKeyException;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.verifyNoInteractions;
 
-class ConcurrentBookingTest extends DatabaseTest {
-
-    private static final int CONCURRENCY = 12;
-    private static final String PASSWORD_HASH_PLACEHOLDER = "$2a$10$test-placeholder-hash";
-
-    @Autowired private BookingService bookingService;
-    @Autowired private UserMapper userMapper;
-    @Autowired private RoomMapper roomMapper;
-    @Autowired private SeatMapper seatMapper;
-    @Autowired private BookingMapper bookingMapper;
-    @Autowired private JdbcTemplate jdbcTemplate;
-
-    private final List<Long> userIds = new ArrayList<>();
-    private String suffix;
-    private Long roomId;
-    private Long seatId;
-    private LocalDateTime startTime;
-    private LocalDateTime endTime;
-
-    @BeforeEach
-    void createFixture() {
-        suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-
-        Room room = new Room();
-        room.setName("并发测试自习室-" + suffix);
-        room.setBuilding("并发测试楼-" + suffix);
-        room.setFloor(1);
-        room.setOpenTime(LocalTime.of(7, 0));
-        room.setCloseTime(LocalTime.of(23, 0));
-        room.setSeatCount(1);
-        room.setStatus("OPEN");
-        room.setDeleted(0);
-        roomMapper.insert(room);
-        roomId = room.getId();
-
-        Seat seat = new Seat();
-        seat.setRoomId(roomId);
-        seat.setSeatNo("A01");
-        seat.setRowNo(1);
-        seat.setColNo(1);
-        seat.setSeatType("NORMAL");
-        seat.setStatus("FREE");
-        seat.setDeleted(0);
-        seatMapper.insert(seat);
-        seatId = seat.getId();
-
-        for (int i = 0; i < CONCURRENCY; i++) {
-            User user = new User();
-            user.setStudentNo("CT" + suffix + String.format("%02d", i));
-            user.setPassword(PASSWORD_HASH_PLACEHOLDER);
-            user.setNickname("并发测试用户" + i + "-" + suffix);
-            user.setRole("STUDENT");
-            user.setCreditScore(100);
-            user.setStatus(1);
-            userMapper.insert(user);
-            userIds.add(user.getId());
-        }
-
-        LocalDate tomorrow = LocalDate.now().plusDays(1);
-        startTime = LocalDateTime.of(tomorrow, LocalTime.of(9, 0));
-        endTime = LocalDateTime.of(tomorrow, LocalTime.of(11, 0));
-    }
-
-    @AfterEach
-    void cleanFixture() {
-        if (userIds.isEmpty() && roomId == null) return;
-
-        if (!userIds.isEmpty()) {
-            String placeholders = userIds.stream().map(id -> "?").collect(Collectors.joining(","));
-            Object[] ids = userIds.toArray();
-            jdbcTemplate.update("DELETE FROM notification WHERE user_id IN (" + placeholders + ")", ids);
-            jdbcTemplate.update("DELETE FROM violation WHERE user_id IN (" + placeholders + ")", ids);
-        }
-        if (seatId != null) {
-            bookingMapper.delete(new LambdaQueryWrapper<Booking>().eq(Booking::getSeatId, seatId));
-            jdbcTemplate.update("DELETE FROM seat WHERE id = ?", seatId);
-        }
-        userIds.forEach(userMapper::deleteById);
-        if (roomId != null) jdbcTemplate.update("DELETE FROM room WHERE id = ?", roomId);
-    }
+class ConcurrentBookingTest extends BookingTestData {
+    private record Attempt(Long student, Long seat, LocalDateTime from) {}
+    private record Result(BookingVO booking, BusinessException failure) {}
 
     @Test
     void onlyOneConcurrentRequestCanBookTheSameSeatAndTime() throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(CONCURRENCY);
-        CountDownLatch ready = new CountDownLatch(CONCURRENCY);
-        CountDownLatch start = new CountDownLatch(1);
-        AtomicInteger successes = new AtomicInteger();
-        List<Future<AttemptResult>> futures = new ArrayList<>();
+        List<Attempt> requests = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            requests.add(new Attempt(i == 0 ? userId : addStudent(), seatId, start));
+        }
 
+        List<Result> results = submitTogether(requests);
+        assertOneWinner(results, ResultCode.SEAT_ALREADY_BOOKED);
+        assertEquals(1, bookingMapper.countSeatOverlap(seatId, start, start.plusHours(2)));
+        assertEquals(1, bookingMapper.countActiveByRoom(roomId));
+    }
+
+    @Test
+    void sameUserCannotReserveTwoSeatsForTheSameTime() throws Exception {
+        Long other = addSeat();
+        List<Attempt> requests = List.of(new Attempt(userId, seatId, start), new Attempt(userId, other, start));
+        List<Result> results = submitTogether(requests);
+
+        assertOneWinner(results, ResultCode.BOOKING_TIME_CONFLICT);
+        assertEquals(1, bookingMapper.countUserOverlap(userId, start, start.plusHours(2)));
+        assertEquals(1, bookingMapper.countActiveByRoom(roomId));
+    }
+
+    @Test
+    void twoExistingBookingsLeaveOnlyOnePlaceForConcurrentRequests() throws Exception {
+        insertBooking(userId, seatId, start, start.plusHours(1), "PENDING_CHECKIN");
+        insertBooking(userId, seatId, start.plusHours(1), start.plusHours(2), "PENDING_CHECKIN");
+        List<Attempt> requests = List.of(new Attempt(userId, seatId, start.plusHours(2)),
+                new Attempt(userId, addSeat(), start.plusHours(4)));
+        List<Result> results = submitTogether(requests);
+
+        assertOneWinner(results, ResultCode.BOOKING_DAILY_LIMIT);
+        LocalDateTime day = start.toLocalDate().atStartOfDay();
+        assertEquals(3, bookingMapper.countUserBookingsOnDay(userId, day, day.plusDays(1)));
+        assertEquals(3, bookingMapper.countActiveByRoom(roomId));
+    }
+
+    @Test
+    void adjacentTimesOnOneSeatBothSucceed() throws Exception {
+        List<Attempt> requests = List.of(new Attempt(userId, seatId, start),
+                new Attempt(addStudent(), seatId, start.plusHours(2)));
+        List<Result> results = submitTogether(requests);
+
+        assertNumbersMatchIds(results);
+        assertEquals(2, bookingMapper.countActiveByRoom(roomId));
+        assertEquals(1, bookingMapper.countSeatOverlap(seatId, start, start.plusHours(2)));
+        assertEquals(1, bookingMapper.countSeatOverlap(seatId, start.plusHours(2), start.plusHours(4)));
+    }
+
+    @Test
+    void simultaneousBookingsOnDifferentSeatsUseUniquePrimaryKeys() throws Exception {
+        List<Attempt> requests = new ArrayList<>();
+        requests.add(new Attempt(userId, seatId, start));
+        for (int i = 1; i < 12; i++) {
+            requests.add(new Attempt(addStudent(), addSeat(), start));
+        }
+        List<Result> results = submitTogether(requests);
+
+        assertNumbersMatchIds(results);
+        assertEquals(12, bookingMapper.countActiveByRoom(roomId));
+        int seconds = jdbc.queryForObject("""
+                SELECT COUNT(DISTINCT b.create_time) FROM booking b JOIN seat s ON s.id = b.seat_id
+                WHERE s.room_id = ?
+                """, Integer.class, roomId);
+        assertTrue(seconds < 12, "至少两笔实际在同一秒落库");
+        assertNoTemporaryNumber();
+    }
+
+    @Test
+    void duplicateFinalNumberRollsBackInsertAndSendsNothing() {
+        Booking existing = insertBooking(userId, seatId, start, start.plusHours(1), "CANCELLED");
+        String conflict = "BK-" + (existing.getId() + 1);
+        jdbc.update("UPDATE booking SET booking_no = ? WHERE id = ?", conflict, existing.getId());
+
+        assertThrows(DuplicateKeyException.class,
+                () -> bookingService.create(userId, request(seatId, start, start.plusHours(2))));
+
+        assertEquals(1, bookingMapper.countAllByRoom(roomId));
+        assertEquals(conflict, bookingMapper.selectById(existing.getId()).getBookingNo());
+        assertNoTemporaryNumber();
+        verifyNoInteractions(rabbitTemplate);
+    }
+
+    private List<Result> submitTogether(List<Attempt> requests) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(requests.size());
+        CountDownLatch ready = new CountDownLatch(requests.size());
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<Result>> futures = new ArrayList<>();
         try {
-            for (Long userId : userIds) {
-                futures.add(executor.submit(() -> {
-                    ready.countDown();
-                    if (!start.await(10, TimeUnit.SECONDS)) {
-                        throw new IllegalStateException("Timed out waiting for concurrent start");
-                    }
-                    CreateBookingRequest request = new CreateBookingRequest();
-                    request.setSeatId(seatId);
-                    request.setStartTime(startTime);
-                    request.setEndTime(endTime);
-                    try {
-                        BookingVO created = bookingService.create(userId, request);
-                        assertNotNull(created);
-                        successes.incrementAndGet();
-                        return new AttemptResult(null);
-                    } catch (BusinessException exception) {
-                        return new AttemptResult(exception);
-                    }
-                }));
+            for (Attempt attempt : requests) {
+                futures.add(pool.submit(() -> submit(attempt, ready, go)));
             }
-
-            assertTrue(ready.await(10, TimeUnit.SECONDS), "All worker threads must be ready before release");
-            start.countDown();
-            List<BusinessException> failures = new ArrayList<>();
-            for (Future<AttemptResult> future : futures) {
-                AttemptResult result = future.get(60, TimeUnit.SECONDS);
-                if (result.failure() != null) failures.add(result.failure());
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            go.countDown();
+            List<Result> results = new ArrayList<>();
+            for (Future<Result> future : futures) {
+                results.add(future.get(30, TimeUnit.SECONDS));
             }
-
-            Map<String, Long> failureTypes = failures.stream().collect(Collectors.groupingBy(
-                    failure -> failure.getClass().getSimpleName() + "(" + failure.getCode() + ")",
-                    Collectors.counting()));
-            System.out.println("Concurrent booking summary: concurrency=" + CONCURRENCY
-                    + ", successes=" + successes.get()
-                    + ", failures=" + failures.size()
-                    + ", failureTypes=" + failureTypes);
-
-            assertEquals(1, successes.get(), "Exactly one request should succeed");
-            assertEquals(CONCURRENCY - 1, failures.size(), "All other requests should fail with BusinessException");
-            failures.forEach(failure -> assertEquals(ResultCode.SEAT_ALREADY_BOOKED.getCode(), failure.getCode(),
-                    "Concurrent losers must fail with SEAT_ALREADY_BOOKED"));
-
-            long activeBookings = bookingMapper.selectCount(new LambdaQueryWrapper<Booking>()
-                    .eq(Booking::getSeatId, seatId)
-                    .eq(Booking::getStartTime, startTime)
-                    .eq(Booking::getEndTime, endTime)
-                    .in(Booking::getStatus, "PENDING_CHECKIN", "CHECKED_IN"));
-            assertEquals(1L, activeBookings, "Database should contain exactly one active booking for the slot");
+            return results;
         } finally {
-            start.countDown();
-            executor.shutdownNow();
-            executor.awaitTermination(10, TimeUnit.SECONDS);
+            go.countDown();
+            pool.shutdownNow();
+            pool.awaitTermination(10, TimeUnit.SECONDS);
         }
     }
 
-    private record AttemptResult(BusinessException failure) {}
+    private Result submit(Attempt attempt, CountDownLatch ready, CountDownLatch go) throws InterruptedException {
+        var body = request(attempt.seat(), attempt.from(), attempt.from().plusHours(2));
+        ready.countDown();
+        assertTrue(go.await(10, TimeUnit.SECONDS));
+        try {
+            return new Result(bookingService.create(attempt.student(), body), null);
+        } catch (BusinessException exception) {
+            return new Result(null, exception);
+        }
+    }
+
+    private void assertOneWinner(List<Result> results, ResultCode expected) {
+        int successes = 0;
+        for (Result result : results) {
+            if (result.booking() != null) {
+                successes++;
+            } else {
+                assertEquals(expected.getCode(), result.failure().getCode());
+            }
+        }
+        assertEquals(1, successes);
+    }
+
+    private void assertNumbersMatchIds(List<Result> results) {
+        Set<String> numbers = new HashSet<>();
+        for (Result result : results) {
+            assertNull(result.failure());
+            BookingVO view = result.booking();
+            Booking saved = bookingMapper.selectById(view.getId());
+            assertEquals("BK-" + saved.getId(), saved.getBookingNo());
+            assertEquals(saved.getBookingNo(), view.getBookingNo());
+            assertTrue(view.getCheckInCode().matches("[0-9]{4}"));
+            assertTrue(numbers.add(view.getBookingNo()));
+        }
+        assertEquals(results.size(), numbers.size());
+    }
+
+    private void assertNoTemporaryNumber() {
+        int count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM booking b JOIN seat s ON s.id = b.seat_id
+                WHERE s.room_id = ? AND b.booking_no LIKE 'TMP-%'
+                """, Integer.class, roomId);
+        assertEquals(0, count);
+    }
 }
