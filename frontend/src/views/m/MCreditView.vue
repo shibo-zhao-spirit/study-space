@@ -48,7 +48,7 @@
       </div>
       <div class="m-row">
         <span class="m-row-label">开始前 {{ BOOKING_RULE.cancelFreeMinutes }} 分钟内取消</span>
-        <span class="m-row-value deduct">扣 5 分</span>
+        <span class="m-row-value deduct">扣 {{ BOOKING_RULE.lateCancelDeduct }} 分</span>
       </div>
       <div class="m-row">
         <span class="m-row-label">正常签到并签退</span>

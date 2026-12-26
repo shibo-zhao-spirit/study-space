@@ -4,7 +4,7 @@
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.6-6DB33F)
 ![Spring Security](https://img.shields.io/badge/Spring%20Security-6-6DB33F)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1)
-![Redis](https://img.shields.io/badge/Redis-8.x-DC382D)
+![Redis](https://img.shields.io/badge/Redis-8.8.1-DC382D)
 ![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5.18-blue)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
@@ -118,7 +118,7 @@
 | 安全 | Spring Security + JWT | 6 / 0.12.7 | 基于 JJWT 实现无状态鉴权，认证失败由 `SecurityConfig` 直接输出 JSON |
 | 持久层 | MyBatis-Plus | 3.5.18.1 | `mybatis-plus-spring-boot3-starter` |
 | 数据库 | MySQL | 8.0 | 6 张表，`booking` 表核心 |
-| 缓存 | Redis | 8.x | 登录白名单 / 会话快照 / 登录失败计数、通知与提醒去重 |
+| 缓存 | Redis | 8.8.1 | 登录白名单 / 会话快照 / 登录失败计数、通知与提醒去重 |
 | 消息队列 | RabbitMQ | 4.4.1 | `spring-boot-starter-amqp`（AMQP 0-9-1），预约通知异步投递 + 死信队列 |
 | 校验 | Spring Validation | — | `@Valid` + 全局异常处理 |
 | 构建 | Maven | 3.9.x | `mvn spring-boot:run` |
@@ -362,8 +362,8 @@ SELECT id, booking_no FROM booking WHERE booking_no LIKE 'TMP-%' OR booking_no L
 - JDK 17 及以上（本项目在 JDK 25 上运行）
 - Maven 3.9+
 - MySQL 8.0+
-- Redis 8.x（用于登录态、通知与提醒去重）
-- RabbitMQ 4.x（用于预约通知；**未启动时业务照常可用**，只是收不到站内通知，日志里会有投递失败记录）
+- Redis 8.8.1（用于登录态、通知与提醒去重）
+- RabbitMQ 4.4.1（用于预约通知；**未启动时业务照常可用**，只是收不到站内通知，日志里会有投递失败记录）
 
 ### RabbitMQ 启动（便携版，无需安装服务）
 

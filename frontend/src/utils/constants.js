@@ -63,6 +63,7 @@ export const BOOKING_RULE = {
   minDurationMinutes: 60,
   maxDurationMinutes: 240,
   cancelFreeMinutes: 15,
+  lateCancelDeduct: 10,
   checkInEarlyMinutes: 15,
   checkInLateMinutes: 15,
   creditLimit: 60

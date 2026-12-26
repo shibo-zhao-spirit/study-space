@@ -20,7 +20,7 @@ services:
       start_period: 30s
 
   redis:
-    image: redis:7
+    image: redis:8.8.1
     container_name: study-room-redis
     restart: unless-stopped
     environment:
@@ -36,7 +36,7 @@ services:
       retries: 10
 
   rabbitmq:
-    image: rabbitmq:3-management
+    image: rabbitmq:4.4.1-management
     container_name: study-room-rabbitmq
     restart: unless-stopped
     environment:

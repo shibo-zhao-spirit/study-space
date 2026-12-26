@@ -161,7 +161,7 @@ function noneText(item) {
 
 async function onCancel(item) {
   const warning = item.cancelPenalty
-    ? `当前距离开始不足 ${BOOKING_RULE.cancelFreeMinutes} 分钟，取消将扣除信用分，确定继续吗？`
+    ? `当前距离开始不超过 ${BOOKING_RULE.cancelFreeMinutes} 分钟，取消将扣除信用分，确定继续吗？`
     : '取消后座位会立即释放给其他同学，确定取消吗？'
   try {
     await ElMessageBox.confirm(warning, `取消预约 · ${item.seatNo}`, {

@@ -83,8 +83,8 @@
         <div class="cancel-room">{{ cancelTarget.roomName }} · {{ cancelTarget.seatNo }}</div>
         <div class="cancel-time mono">{{ timeRange(cancelTarget.startTime, cancelTarget.endTime) }}</div>
         <div v-if="cancelTarget.cancelPenalty" class="hint hint-bad">
-          距开始不足 {{ BOOKING_RULE.cancelFreeMinutes }} 分钟，取消将扣
-          {{ cancelTarget.penaltyPoints || 5 }} 分信用
+          距开始不超过 {{ BOOKING_RULE.cancelFreeMinutes }} 分钟，取消将扣
+          {{ BOOKING_RULE.lateCancelDeduct }} 分信用
         </div>
         <div v-else class="hint">当前取消不扣信用分</div>
         <input v-model.trim="cancelReason" class="m-input reason-input" placeholder="取消原因（选填）" maxlength="50" />
