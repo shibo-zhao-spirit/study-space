@@ -1,0 +1,14 @@
+history=1
+SELECT id,name,building,floor,open_time,close_time,seat_count,status,description,deleted,create_time,update_time FROM room WHERE id=? AND deleted=0
+SELECT COUNT(*) FROM booking WHERE user_id = ? AND status <> 'CANCELLED' AND start_time >= ? AND start_time < ?
+SELECT id,room_id,seat_no,row_no,col_no,seat_type,status,deleted,create_time,update_time FROM seat WHERE deleted=0 AND (room_id = ? AND status <> ?)
+SELECT s.seat_type AS seatType, COUNT(*) AS bookingCount FROM booking b JOIN seat s ON s.id = b.seat_id AND s.deleted = 0 WHERE b.user_id = ? AND b.status IN ('CHECKED_IN', 'COMPLETED') GROUP BY s.seat_type
+SELECT b.seat_id AS seatId, b.start_time AS startTime, b.end_time AS endTime FROM booking b JOIN seat s ON s.id = b.seat_id AND s.deleted = 0 WHERE s.room_id = ? AND b.status IN ('PENDING_CHECKIN', 'CHECKED_IN') AND b.start_time < ? AND b.end_time > ?
+queries=5
+history=100
+SELECT id,name,building,floor,open_time,close_time,seat_count,status,description,deleted,create_time,update_time FROM room WHERE id=? AND deleted=0
+SELECT COUNT(*) FROM booking WHERE user_id = ? AND status <> 'CANCELLED' AND start_time >= ? AND start_time < ?
+SELECT id,room_id,seat_no,row_no,col_no,seat_type,status,deleted,create_time,update_time FROM seat WHERE deleted=0 AND (room_id = ? AND status <> ?)
+SELECT s.seat_type AS seatType, COUNT(*) AS bookingCount FROM booking b JOIN seat s ON s.id = b.seat_id AND s.deleted = 0 WHERE b.user_id = ? AND b.status IN ('CHECKED_IN', 'COMPLETED') GROUP BY s.seat_type
+SELECT b.seat_id AS seatId, b.start_time AS startTime, b.end_time AS endTime FROM booking b JOIN seat s ON s.id = b.seat_id AND s.deleted = 0 WHERE s.room_id = ? AND b.status IN ('PENDING_CHECKIN', 'CHECKED_IN') AND b.start_time < ? AND b.end_time > ?
+queries=5

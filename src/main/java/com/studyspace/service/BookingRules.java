@@ -34,6 +34,10 @@ public class BookingRules {
         this.cancelFreeMinutes = cancelFreeMinutes;
     }
 
+    public int getMinDurationMinutes() {
+        return minDurationMinutes;
+    }
+
     public boolean hasCancelPenalty(LocalDateTime start, LocalDateTime now, boolean admin) {
         return !admin && !now.isBefore(start.minusMinutes(cancelFreeMinutes));
     }

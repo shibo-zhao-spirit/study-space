@@ -56,6 +56,10 @@ abstract class BookingTestData extends DatabaseTest {
 
     @BeforeEach
     void createFixture() {
+        // 任何测试数据写入前先确认连接的是独立测试库。
+        if (!"study_space_test".equals(jdbc.queryForObject("SELECT DATABASE()", String.class))) {
+            throw new IllegalStateException("预约测试只允许使用 study_space_test");
+        }
         Room room = new Room();
         room.setName("预约测试-" + suffix);
         room.setBuilding("测试楼");
@@ -151,6 +155,7 @@ abstract class BookingTestData extends DatabaseTest {
 
     @AfterEach
     void cleanFixture() {
+        if (roomId == null) return;
         for (Long id : userIds) {
             jdbc.update("DELETE FROM notification WHERE user_id = ?", id);
             jdbc.update("DELETE FROM violation WHERE user_id = ?", id);

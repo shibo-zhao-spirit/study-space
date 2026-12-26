@@ -13,6 +13,9 @@ import com.studyspace.dto.SeatBatchRequest;
 import com.studyspace.dto.UpdateSeatRequest;
 import com.studyspace.vo.SeatLayoutVO;
 import com.studyspace.dto.SeatOccupancy;
+import com.studyspace.dto.SeatTypeCount;
+import com.studyspace.service.SeatScoreCalculator;
+import java.time.Duration;
 import com.studyspace.vo.SeatVO;
 import com.studyspace.vo.RecommendedSeatVO;
 import com.studyspace.entity.Booking;
@@ -237,36 +240,93 @@ public class RoomServiceImpl implements RoomService {
 
     @Override
     public List<RecommendedSeatVO> recommendSeats(Long roomId, LocalDate date, String startTime, String endTime, int limit, Long userId) {
-        List<SeatVO> free = listFreeSeats(roomId, date, startTime, endTime, userId);
+        Room room = requireRoom(roomId);
+        LocalDateTime start = date.atTime(parseTime(startTime));
+        LocalDateTime end = date.atTime(parseTime(endTime));
+        LocalDateTime now = LocalDateTime.now();
+        bookingRules.checkBookingTime(room, start, end, now);
+        bookingRules.checkDailyLimit(userId, date);
+
+        List<Seat> seats = seatMapper.selectList(new LambdaQueryWrapper<Seat>()
+                .eq(Seat::getRoomId, roomId)
+                .ne(Seat::getStatus, RoomConstants.SEAT_STATUS_DISABLED));
         Map<String, Long> counts = new HashMap<>();
-        for (Booking b : bookingMapper.selectList(new LambdaQueryWrapper<Booking>().eq(Booking::getUserId, userId)
-                .in(Booking::getStatus, "CHECKED_IN", "COMPLETED"))) {
-            Seat s = seatMapper.selectById(b.getSeatId());
-            if (s != null) counts.merge(s.getSeatType(), 1L, Long::sum);
+        long total = 0;
+        for (SeatTypeCount history : bookingMapper.countSeatTypes(userId)) {
+            counts.put(history.getSeatType(), history.getBookingCount());
+            total += history.getBookingCount();
         }
-        long total = counts.values().stream().mapToLong(Long::longValue).sum();
-        List<Seat> all = seatMapper.selectList(new LambdaQueryWrapper<Seat>().eq(Seat::getRoomId, roomId));
-        int rows = all.stream().mapToInt(Seat::getRowNo).max().orElse(1);
-        int cols = all.stream().mapToInt(Seat::getColNo).max().orElse(1);
-        double centerRow = (rows + 1) / 2.0, centerCol = (cols + 1) / 2.0;
-        double maxDistance = Math.max(1.0, Math.hypot(Math.max(centerRow - 1, rows - centerRow), Math.max(centerCol - 1, cols - centerCol)));
-        return free.stream().map(seat -> {
-            double pref = total == 0 ? 30.0 : 60.0 * counts.getOrDefault(seat.getSeatType(), 0L) / total;
-            double distance = Math.hypot(seat.getRowNo() - centerRow, seat.getColNo() - centerCol);
-            double position = 40.0 * (1.0 - distance / maxDistance);
-            RecommendedSeatVO vo = new RecommendedSeatVO();
-            vo.setId(seat.getId()); vo.setSeatNo(seat.getSeatNo()); vo.setRowNo(seat.getRowNo()); vo.setColNo(seat.getColNo()); vo.setSeatType(seat.getSeatType());
-            vo.setScore(Math.round((pref + position) * 10.0) / 10.0);
-            List<String> reasons = new ArrayList<>();
-            if (total == 0) reasons.add("暂无历史偏好，按中性分推荐");
-            else if (counts.getOrDefault(seat.getSeatType(), 0L) > 0) reasons.add(switch (seat.getSeatType()) { case "WINDOW" -> "你常订靠窗座"; case "POWER" -> "你常订带插座座"; default -> "你常订普通座"; });
-            if (distance <= maxDistance * 0.25) reasons.add("位置居中");
-            else if (distance <= maxDistance * 0.6) reasons.add("位置较居中");
-            if (reasons.isEmpty()) reasons.add("符合空闲条件");
-            vo.setReasons(reasons); return vo;
-        }).sorted((a, b) -> Double.compare(b.getScore(), a.getScore())).limit(limit).toList();
+        Map<Long, List<Booking>> schedule = new HashMap<>();
+        for (Booking booking : bookingMapper.selectRoomDay(roomId, date.atStartOfDay(), date.plusDays(1).atStartOfDay())) {
+            schedule.computeIfAbsent(booking.getSeatId(), key -> new ArrayList<>()).add(booking);
+        }
+
+        List<RecommendedSeatVO> results = new ArrayList<>();
+        for (Seat seat : seats) {
+            List<Booking> bookings = schedule.getOrDefault(seat.getId(), List.of());
+            RecommendedSeatVO candidate = scoreAvailableSeat(seat, bookings, room, start, end, now,
+                    counts.getOrDefault(seat.getSeatType(), 0L), total);
+            if (candidate != null) results.add(candidate);
+        }
+        results.sort(RecommendedSeatVO::compareScores);
+        return results.subList(0, Math.min(results.size(), Math.min(limit, 5)));
     }
 
+    private RecommendedSeatVO scoreAvailableSeat(Seat seat, List<Booking> bookings, Room room,
+                                                 LocalDateTime start, LocalDateTime end, LocalDateTime now,
+                                                 long count, long total) {
+        LocalDateTime previousEnd = null;
+        LocalDateTime nextStart = null;
+        for (Booking booking : bookings) {
+            // 首尾相接仍可预约，只排除真正重叠的时段。
+            if (booking.getStartTime().isBefore(end) && booking.getEndTime().isAfter(start)) return null;
+            if (!booking.getEndTime().isAfter(start)) {
+                if (previousEnd == null || booking.getEndTime().isAfter(previousEnd)) previousEnd = booking.getEndTime();
+            } else if (nextStart == null || booking.getStartTime().isBefore(nextStart)) {
+                nextStart = booking.getStartTime();
+            }
+        }
+        LocalDateTime open = start.toLocalDate().atTime(room.getOpenTime());
+        LocalDateTime close = start.toLocalDate().atTime(room.getCloseTime());
+        Duration left = SeatScoreCalculator.leftGap(open, previousEnd, start, now);
+        Duration right = Duration.between(end, nextStart == null ? close : nextStart);
+        int timeScore = SeatScoreCalculator.calculateTimeScore(left, right, bookingRules.getMinDurationMinutes());
+        double preferenceScore = SeatScoreCalculator.calculatePreferenceScore(count, total);
+        RecommendedSeatVO result = new RecommendedSeatVO();
+        result.setId(seat.getId());
+        result.setSeatNo(seat.getSeatNo());
+        result.setSeatType(seat.getSeatType());
+        result.setRowNo(seat.getRowNo());
+        result.setColNo(seat.getColNo());
+        result.setPreferenceScore(preferenceScore);
+        result.setTimeScore(timeScore);
+        result.setScore(SeatScoreCalculator.calculateTotalScore(preferenceScore, timeScore,
+                SeatScoreCalculator.DEFAULT_PREFERENCE_WEIGHT));
+        result.setReasons(reasons(seat.getSeatType(), count, total, timeScore,
+                start.equals(previousEnd), end.equals(nextStart)));
+        return result;
+    }
+
+    private List<String> reasons(String type, long count, long total, int timeScore,
+                                 boolean followsPrevious, boolean beforeNext) {
+        List<String> reasons = new ArrayList<>();
+        if (count > 0) {
+            String name = switch (type) {
+                case RoomConstants.SEAT_TYPE_WINDOW -> "靠窗座";
+                case RoomConstants.SEAT_TYPE_POWER -> "插座座位";
+                default -> "普通座";
+            };
+            reasons.add("历史 " + total + " 次中有 " + count + " 次选" + name);
+        }
+        if (followsPrevious) reasons.add("与前一段预约连续");
+        if (beforeNext) reasons.add("与后一段预约连续");
+        if (timeScore == 20) reasons.add("两侧均有短空档");
+        else if (timeScore == 40) reasons.add("一侧有短空档");
+        else if (timeScore == 100) reasons.add("恰好填满可用时段");
+        else if (timeScore == 80) reasons.add("一侧空档可再预约");
+        else reasons.add("两侧空档均可再预约");
+        return reasons;
+    }
 
     private Room lockRoomAndSeats(Long roomId) {
         Room room = roomMapper.selectByIdForUpdate(roomId);

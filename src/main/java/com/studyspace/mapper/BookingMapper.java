@@ -2,6 +2,7 @@ package com.studyspace.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.studyspace.dto.SeatOccupancy;
+import com.studyspace.dto.SeatTypeCount;
 import com.studyspace.entity.Booking;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -16,6 +17,24 @@ public interface BookingMapper extends BaseMapper<Booking> {
 
     @Update("UPDATE booking SET booking_no = #{bookingNo} WHERE id = #{id}")
     int updateBookingNo(@Param("id") Long id, @Param("bookingNo") String bookingNo);
+
+    /** 按座位当前类型归类，一次查完所有历史，避免逐单查座。 */
+    @Select("""
+            SELECT s.seat_type AS seatType, COUNT(*) AS bookingCount
+            FROM booking b JOIN seat s ON s.id = b.seat_id AND s.deleted = 0
+            WHERE b.user_id = #{userId} AND b.status IN ('CHECKED_IN', 'COMPLETED')
+            GROUP BY s.seat_type
+            """)
+    List<SeatTypeCount> countSeatTypes(@Param("userId") Long userId);
+
+    @Select("""
+            SELECT b.seat_id AS seatId, b.start_time AS startTime, b.end_time AS endTime
+            FROM booking b JOIN seat s ON s.id = b.seat_id AND s.deleted = 0
+            WHERE s.room_id = #{roomId} AND b.status IN ('PENDING_CHECKIN', 'CHECKED_IN')
+              AND b.start_time < #{dayEnd} AND b.end_time > #{dayStart}
+            """)
+    List<Booking> selectRoomDay(@Param("roomId") Long roomId, @Param("dayStart") LocalDateTime dayStart,
+                                @Param("dayEnd") LocalDateTime dayEnd);
 
     /** 仅待签到和使用中占用预约时段。 */
     @Select("""

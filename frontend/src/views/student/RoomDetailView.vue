@@ -127,7 +127,9 @@
               />
               <div v-if="recommendations.length" class="recommend-list">
                 <div v-for="(item, index) in recommendations" :key="item.id" class="recommend-row" @click="selectRecommendation(item)">
-                  <b>#{{ index + 1 }} {{ item.seatNo }}</b><span>{{ item.score }}分 · {{ item.reasons.join('、') }}</span>
+                  <b>#{{ index + 1 }} {{ item.seatNo }} · 综合 {{ item.score.toFixed(1) }} 分</b>
+                  <span>偏好 {{ item.preferenceScore.toFixed(1) }} · 时间 {{ item.timeScore }}</span>
+                  <span>{{ item.reasons.join('、') }}</span>
                 </div>
               </div>
               <p v-if="recommendationError" class="slot-error">{{ recommendationError }}</p>
