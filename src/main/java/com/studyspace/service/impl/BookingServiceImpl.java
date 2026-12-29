@@ -209,15 +209,15 @@ public class BookingServiceImpl implements BookingService {
         }
         Set<Long> seatIds = bookings.stream().map(Booking::getSeatId).collect(Collectors.toSet());
         Map<Long, Seat> seatMap = seatIds.isEmpty() ? Map.of()
-                : seatMapper.selectBatchIds(seatIds).stream().collect(Collectors.toMap(Seat::getId, s -> s));
+                : seatMapper.selectByIds(seatIds).stream().collect(Collectors.toMap(Seat::getId, s -> s));
 
         Set<Long> roomIds = seatMap.values().stream().map(Seat::getRoomId).collect(Collectors.toSet());
         Map<Long, Room> roomMap = roomIds.isEmpty() ? Map.of()
-                : roomMapper.selectBatchIds(roomIds).stream().collect(Collectors.toMap(Room::getId, r -> r));
+                : roomMapper.selectByIds(roomIds).stream().collect(Collectors.toMap(Room::getId, r -> r));
 
         Set<Long> userIds = bookings.stream().map(Booking::getUserId).collect(Collectors.toSet());
         Map<Long, User> userMap = userIds.isEmpty() ? Map.of()
-                : userMapper.selectBatchIds(userIds).stream().collect(Collectors.toMap(User::getId, u -> u));
+                : userMapper.selectByIds(userIds).stream().collect(Collectors.toMap(User::getId, u -> u));
 
         LocalDateTime now = LocalDateTime.now();
         return bookings.stream().map(booking -> {

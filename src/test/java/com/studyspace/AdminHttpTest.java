@@ -1,6 +1,6 @@
 package com.studyspace;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.studyspace.common.ResultCode;
 import com.studyspace.dto.LoginRequest;
 import com.studyspace.entity.Booking;

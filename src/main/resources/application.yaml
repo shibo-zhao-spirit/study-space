@@ -40,8 +40,8 @@ spring:
         default-requeue-rejected: false
         retry:
           enabled: true
-          # 总尝试次数（含首次）：3 表示首次 + 重试 2 次
-          max-attempts: 3
+          # 首次消费失败后最多重试 2 次，共尝试 3 次
+          max-retries: 2
           # 退避：首次 1 秒，之后每次乘 2，最长不超过 10 秒
           initial-interval: 1000ms
           multiplier: 2.0

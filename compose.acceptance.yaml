@@ -1,0 +1,28 @@
+# 仅作验收覆盖文件，需配合 docker-compose.yml 和全新的 -p 项目名使用。
+# 保留原 Compose 的内部网络、健康检查和应用配置，隔离容器、宿主端口和卷。
+services:
+  mysql:
+    container_name: "${COMPOSE_PROJECT_NAME}-check-mysql"
+    ports: !reset []
+  redis:
+    container_name: "${COMPOSE_PROJECT_NAME}-check-redis"
+    ports: !reset []
+  rabbitmq:
+    container_name: "${COMPOSE_PROJECT_NAME}-check-rabbitmq"
+    ports: !override
+      - "127.0.0.1:25673:15672"
+  app:
+    container_name: "${COMPOSE_PROJECT_NAME}-check-app"
+    ports: !reset []
+  frontend:
+    container_name: "${COMPOSE_PROJECT_NAME}-check-frontend"
+    ports: !override
+      - "127.0.0.1:15173:80"
+
+volumes:
+  mysql_data:
+    name: "${COMPOSE_PROJECT_NAME}-check-mysql-data"
+  redis_data:
+    name: "${COMPOSE_PROJECT_NAME}-check-redis-data"
+  rabbitmq_data:
+    name: "${COMPOSE_PROJECT_NAME}-check-rabbitmq-data"

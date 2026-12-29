@@ -375,22 +375,22 @@ public class ViolationServiceImpl implements ViolationService {
 
         // 操作人可能为空，使用允许空键查询的空集合。
         Map<Long, User> userMap = userIds.isEmpty() ? Collections.emptyMap()
-                : userMapper.selectBatchIds(userIds).stream()
+                : userMapper.selectByIds(userIds).stream()
                 .collect(Collectors.toMap(User::getId, u -> u));
         Map<Long, Booking> bookingMap = bookingIds.isEmpty() ? Collections.emptyMap()
-                : bookingMapper.selectBatchIds(bookingIds).stream()
+                : bookingMapper.selectByIds(bookingIds).stream()
                 .collect(Collectors.toMap(Booking::getId, b -> b));
 
         Set<Long> seatIds = bookingMap.values().stream()
                 .map(Booking::getSeatId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, Seat> seatMap = seatIds.isEmpty() ? Collections.emptyMap()
-                : seatMapper.selectBatchIds(seatIds).stream()
+                : seatMapper.selectByIds(seatIds).stream()
                 .collect(Collectors.toMap(Seat::getId, s -> s));
 
         Set<Long> roomIds = seatMap.values().stream()
                 .map(Seat::getRoomId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, Room> roomMap = roomIds.isEmpty() ? Collections.emptyMap()
-                : roomMapper.selectBatchIds(roomIds).stream()
+                : roomMapper.selectByIds(roomIds).stream()
                 .collect(Collectors.toMap(Room::getId, r -> r));
 
         return violations.stream().map(v -> {

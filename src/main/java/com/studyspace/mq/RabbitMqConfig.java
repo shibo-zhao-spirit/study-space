@@ -7,10 +7,13 @@ import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
-import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.amqp.support.converter.DefaultJacksonJavaTypeMapper;
+import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.Map;
 
 /** 连接与监听容器由 Spring Boot 配置，这里声明通知队列、绑定和消息转换器。 */
 @Configuration
@@ -59,6 +62,11 @@ public class RabbitMqConfig {
     /** 发送端和监听端共用 JSON 转换器。 */
     @Bean
     public MessageConverter rabbitMessageConverter() {
-        return new Jackson2JsonMessageConverter();
+        // 旧队列用消息类全名作为 __TypeId__，只映射本系统的通知类型。
+        var types = new DefaultJacksonJavaTypeMapper();
+        types.setIdClassMapping(Map.of(BookingNotifyMessage.class.getName(), BookingNotifyMessage.class));
+        var converter = new JacksonJsonMessageConverter();
+        converter.setJavaTypeMapper(types);
+        return converter;
     }
 }

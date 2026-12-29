@@ -60,10 +60,10 @@ public class BookingRemindTask {
         // 批量查询座位和自习室，避免逐单查库。
         Set<Long> seatIds = upcoming.stream().map(Booking::getSeatId).collect(Collectors.toSet());
         Map<Long, Seat> seatMap = seatIds.isEmpty() ? Map.of()
-                : seatMapper.selectBatchIds(seatIds).stream().collect(Collectors.toMap(Seat::getId, s -> s));
+                : seatMapper.selectByIds(seatIds).stream().collect(Collectors.toMap(Seat::getId, s -> s));
         Set<Long> roomIds = seatMap.values().stream().map(Seat::getRoomId).collect(Collectors.toSet());
         Map<Long, Room> roomMap = roomIds.isEmpty() ? Map.of()
-                : roomMapper.selectBatchIds(roomIds).stream().collect(Collectors.toMap(Room::getId, r -> r));
+                : roomMapper.selectByIds(roomIds).stream().collect(Collectors.toMap(Room::getId, r -> r));
 
         for (Booking booking : upcoming) {
             if (!markReminded(booking.getId())) {

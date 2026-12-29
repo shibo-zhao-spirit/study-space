@@ -1,11 +1,11 @@
 # Study Space · 校园自习室智能预约与座位调度系统
 
-![Java](https://img.shields.io/badge/Java-17-orange)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.6-6DB33F)
-![Spring Security](https://img.shields.io/badge/Spring%20Security-6-6DB33F)
+![Java](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.1-6DB33F)
+![Spring Security](https://img.shields.io/badge/Spring%20Security-7.2.1-6DB33F)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1)
 ![Redis](https://img.shields.io/badge/Redis-8.8.1-DC382D)
-![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5.18-blue)
+![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5.19-blue)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 > 后端服务：学生在手机上查空位、提前订座、到点四位码签到；管理员维护自习室与座位、处理违约。
@@ -113,13 +113,13 @@
 
 | 层次 | 选型 | 版本 | 说明 |
 | --- | --- | --- | --- |
-| 语言 | Java | 源码级别 17（本轮运行 JDK 21） | — |
-| 框架 | Spring Boot | 3.5.6 | Web 模块为 `spring-boot-starter-web` |
-| 安全 | Spring Security + JWT | 6 / 0.12.7 | 基于 JJWT 实现无状态鉴权，认证失败由 `SecurityConfig` 直接输出 JSON |
-| 持久层 | MyBatis-Plus | 3.5.18.1 | `mybatis-plus-spring-boot3-starter` |
+| 语言 | Java | 21 | — |
+| 框架 | Spring Boot | 4.2.1 | Web 模块为 `spring-boot-starter-webmvc` |
+| 安全 | Spring Security + JWT | 7.2.1 / 0.12.7 | 基于 JJWT 实现无状态鉴权，认证失败由 `SecurityConfig` 直接输出 JSON |
+| 持久层 | MyBatis-Plus | 3.5.19 | `mybatis-plus-spring-boot4-starter` |
 | 数据库 | MySQL | 8.0 | 6 张表，`booking` 表核心 |
 | 缓存 | Redis | 8.8.1 | 登录白名单 / 会话快照 / 登录失败计数、通知与提醒去重 |
-| 消息队列 | RabbitMQ | 4.4.1 | `spring-boot-starter-amqp`（AMQP 0-9-1），预约通知异步投递 + 死信队列 |
+| 消息队列 | RabbitMQ | 4.4.1 | `spring-boot-starter-rabbitmq`（AMQP 0-9-1），预约通知异步投递 + 死信队列 |
 | 校验 | Spring Validation | — | `@Valid` + 全局异常处理 |
 | 构建 | Maven | 3.9.x | `mvn spring-boot:run` |
 
@@ -359,6 +359,8 @@ SELECT id, booking_no FROM booking WHERE booking_no LIKE 'TMP-%' OR booking_no L
 
 ### 快速启动（Docker Compose）
 
+已有服务或数据卷时，请先按[虚拟机隔离验收说明](docs/acceptance/boot4.md)使用独立容器、端口和卷。
+
 只在本机演示。使用 Docker Desktop 的 Linux 容器或 Docker Engine 和 Compose v2，确保能拉取镜像并访问 Maven、npm 仓库。主机的 3306、6379、5672、15672、8080、5173 端口应空闲，按北京时间演示。仓库根目录包含 `docker-compose.yml`，以下命令从这里执行。
 
 1. 首次下载和构建可提前做。推荐先构建再启动，让签到窗口留给现场操作。
@@ -391,7 +393,7 @@ docker compose up -d app frontend
 
 ### 在宿主机运行前后端
 
-这是另一种启动方式。准备 JDK 17 或 21、Maven 3.9、Node.js 22 或 24 和 npm。不要同时运行占用同一端口的 app、frontend 容器。
+这是另一种启动方式。准备 JDK 21、Maven 3.9、Node.js 22 或 24 和 npm。不要同时运行占用同一端口的 app、frontend 容器。
 
 ```bash
 docker compose up -d mysql redis rabbitmq
@@ -489,7 +491,7 @@ npm run build    # 产物在 frontend/dist
 | `violation.manual-max-points` | 100 | 管理员手动扣分单次上限 |
 | `notify.remind-minutes` | 15 | 预约开始前多少分钟发"即将开始"提醒 |
 | `spring.rabbitmq.listener.simple.prefetch` | 10 | 消费者单次预取条数 |
-| `spring.rabbitmq.listener.simple.retry.max-attempts` | 3 | 含首次的尝试次数 |
+| `spring.rabbitmq.listener.simple.retry.max-retries` | 2 | 首次失败后的重试次数，合计最多尝试 3 次 |
 | `spring.rabbitmq.listener.simple.retry.initial-interval` | 1000 | 首次重试间隔，之后按 `multiplier` 递增 |
 | `login.max-fail-times` | 5 | 连续登录失败几次锁定 |
 | `login.lock-minutes` | 5 | 锁定时长 |
